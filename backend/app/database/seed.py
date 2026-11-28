@@ -1,0 +1,249 @@
+"""Seed the MySQL database with demo data for Sprint 1.
+
+Usage (from the backend folder):
+    .venv\\Scripts\\python.exe -m app.database.seed
+"""
+
+from datetime import date, timedelta
+
+from sqlalchemy import select
+
+import app.models  # noqa: F401
+from app.database.base import Base
+from app.database.session import SessionLocal, engine
+from app.models.catalog import Brand, Category, Unit
+from app.models.fleet import Driver, Vehicle
+from app.models.product import Product
+from app.models.restock import RestockItem, RestockOrder
+from app.models.stock import StockCount
+
+
+def seed() -> None:
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        if db.scalar(select(Product.id).limit(1)) is not None:
+            print("Database already contains data - seed skipped.")
+            return
+
+        units = {
+            "pc": Unit(name="Piece", symbol="pc"),
+            "kg": Unit(name="Kilogram", symbol="kg"),
+            "l": Unit(name="Litre", symbol="l"),
+            "pack": Unit(name="Pack", symbol="pack"),
+        }
+        db.add_all(units.values())
+
+        categories = {
+            "Beverages": Category(name="Beverages", description="Drinks and juice"),
+            "Dairy": Category(name="Dairy", description="Milk, butter, cheese"),
+            "Snacks": Category(name="Snacks", description="Chips, biscuits, nuts"),
+            "Household": Category(name="Household", description="Cleaning supplies"),
+        }
+        db.add_all(categories.values())
+
+        brands = {
+            "FreshCo": Brand(name="FreshCo", description="Local dairy brand"),
+            "Pran": Brand(name="Pran", description="Food and beverage brand"),
+            "Nestle": Brand(name="Nestle", description="Global FMCG brand"),
+            "CleanPro": Brand(name="CleanPro", description="Household care brand"),
+        }
+        db.add_all(brands.values())
+        db.flush()
+
+        today = date.today()
+        products = [
+            Product(
+                sku="BEV-001",
+                name="Mango Juice 1L",
+                description="Sweet mango juice bottle",
+                category_id=categories["Beverages"].id,
+                brand_id=brands["Pran"].id,
+                unit_id=units["pc"].id,
+                cost_price=95,
+                selling_price=120,
+                stock_quantity=48,
+                reorder_level=15,
+            ),
+            Product(
+                sku="BEV-002",
+                name="Mineral Water 2L",
+                category_id=categories["Beverages"].id,
+                brand_id=brands["FreshCo"].id,
+                unit_id=units["pc"].id,
+                cost_price=22,
+                selling_price=30,
+                stock_quantity=12,
+                reorder_level=20,
+            ),
+            Product(
+                sku="DRY-001",
+                name="Full Cream Milk 1L",
+                category_id=categories["Dairy"].id,
+                brand_id=brands["FreshCo"].id,
+                unit_id=units["l"].id,
+                cost_price=78,
+                selling_price=95,
+                stock_quantity=30,
+                reorder_level=10,
+                expiry_date=today + timedelta(days=9),
+            ),
+            Product(
+                sku="DRY-002",
+                name="Salted Butter 200g",
+                category_id=categories["Dairy"].id,
+                brand_id=brands["FreshCo"].id,
+                unit_id=units["pack"].id,
+                cost_price=170,
+                selling_price=210,
+                stock_quantity=6,
+                reorder_level=8,
+                expiry_date=today + timedelta(days=25),
+            ),
+            Product(
+                sku="SNK-001",
+                name="Potato Crackers 100g",
+                category_id=categories["Snacks"].id,
+                brand_id=brands["Pran"].id,
+                unit_id=units["pack"].id,
+                cost_price=25,
+                selling_price=35,
+                stock_quantity=90,
+                reorder_level=25,
+            ),
+            Product(
+                sku="SNK-002",
+                name="Chocolate Wafer 50g",
+                category_id=categories["Snacks"].id,
+                brand_id=brands["Nestle"].id,
+                unit_id=units["pc"].id,
+                cost_price=32,
+                selling_price=45,
+                stock_quantity=0,
+                reorder_level=20,
+            ),
+            Product(
+                sku="HHD-001",
+                name="Dish Wash Liquid 500ml",
+                category_id=categories["Household"].id,
+                brand_id=brands["CleanPro"].id,
+                unit_id=units["pc"].id,
+                cost_price=110,
+                selling_price=140,
+                stock_quantity=22,
+                reorder_level=10,
+            ),
+            Product(
+                sku="HHD-002",
+                name="Floor Cleaner 1L",
+                category_id=categories["Household"].id,
+                brand_id=brands["CleanPro"].id,
+                unit_id=units["l"].id,
+                cost_price=150,
+                selling_price=185,
+                stock_quantity=3,
+                reorder_level=6,
+            ),
+        ]
+        db.add_all(products)
+        db.flush()
+
+        drivers = [
+            Driver(
+                full_name="Rakib Ahmed",
+                phone="01711000001",
+                license_number="DK-2245678",
+                license_expiry=today + timedelta(days=400),
+                status="ACTIVE",
+            ),
+            Driver(
+                full_name="Sumon Mia",
+                phone="01811000002",
+                license_number="DK-3356789",
+                license_expiry=today + timedelta(days=200),
+                status="ACTIVE",
+            ),
+            Driver(
+                full_name="Jamil Hossain",
+                phone="01911000003",
+                license_number="DK-4467890",
+                license_expiry=today + timedelta(days=90),
+                status="ON_LEAVE",
+            ),
+        ]
+        db.add_all(drivers)
+        db.flush()
+
+        vehicles = [
+            Vehicle(
+                plate_number="DHA-GA-11-2345",
+                model="Toyota Hiace",
+                capacity_kg=1200,
+                status="AVAILABLE",
+                driver_id=drivers[0].id,
+            ),
+            Vehicle(
+                plate_number="DHA-KHA-22-6789",
+                model="Tata Ace",
+                capacity_kg=750,
+                status="IN_TRANSIT",
+                driver_id=drivers[1].id,
+            ),
+            Vehicle(
+                plate_number="CHT-GA-33-1122",
+                model="Isuzu Pickup",
+                capacity_kg=1500,
+                status="MAINTENANCE",
+                driver_id=None,
+            ),
+        ]
+        db.add_all(vehicles)
+
+        pending_order = RestockOrder(
+            order_number=f"RT-{today.year}-0001",
+            shop_name="StockWise Dhanmondi Branch",
+            requested_by="Md Moniruzzaman",
+            status="PENDING",
+            notes="Weekly beverage refill for the front shelf.",
+            items=[
+                RestockItem(product_id=products[1].id, quantity=60),
+                RestockItem(product_id=products[5].id, quantity=40),
+            ],
+        )
+        approved_order = RestockOrder(
+            order_number=f"RT-{today.year}-0002",
+            shop_name="StockWise Uttara Branch",
+            requested_by="Tadline Kabir",
+            status="APPROVED",
+            notes="Dairy restock before the weekend rush.",
+            items=[RestockItem(product_id=products[3].id, quantity=24)],
+        )
+        db.add_all([pending_order, approved_order])
+        db.flush()
+
+        db.add(
+            StockCount(
+                count_number=f"SC-{today.year}-0001",
+                product_id=products[4].id,
+                system_quantity=92,
+                counted_quantity=90,
+                difference=-2,
+                reason="Two packs damaged during handling",
+                counted_by="Md. Wasifur Rahman",
+            )
+        )
+
+        db.commit()
+        print("Seed complete.")
+        print(f"  units={len(units)} categories={len(categories)} brands={len(brands)}")
+        print(f"  products={len(products)} drivers={len(drivers)} vehicles={len(vehicles)}")
+        print("  restock orders=2 stock counts=1")
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    seed()
