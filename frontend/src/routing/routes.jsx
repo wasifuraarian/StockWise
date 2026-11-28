@@ -1,0 +1,27 @@
+import OverviewPage from '../features/overview/OverviewPage.jsx';
+import RestockOrdersPage from '../features/restock/RestockOrdersPage.jsx';
+import CatalogPage from '../features/catalog/CatalogPage.jsx';
+import ProductCataloguePage from '../features/products/ProductCataloguePage.jsx';
+import StockCountPage from '../features/stock/StockCountPage.jsx';
+import FleetPage from '../features/fleet/FleetPage.jsx';
+
+export const FEATURES = [
+  { key: 'overview', title: 'Dashboard', component: OverviewPage, icon: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z' },
+  { key: 'products', title: 'Products', component: ProductCataloguePage, icon: 'M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8' },
+  { key: 'stock', title: 'Stock Count', component: StockCountPage, icon: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M9 14l2 2 4-4' },
+  { key: 'restock', title: 'Restock Orders', component: RestockOrdersPage, icon: 'M4 6h16M4 12h16M4 18h10' },
+  { key: 'catalog', title: 'Catalog', component: CatalogPage, icon: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01' },
+  { key: 'fleet', title: 'Fleet', component: FleetPage, icon: 'M1 6h13v10H1zM14 10h5l3 3v3h-8zM6 19a2 2 0 100-4 2 2 0 000 4zM18 19a2 2 0 100-4 2 2 0 000 4z' },
+];
+
+export const DEFAULT_ROUTE = 'overview';
+
+/** Read the active route from the URL hash, falling back to the dashboard. */
+export function readRoute() {
+  const key = window.location.hash.replace('#', '');
+  return FEATURES.some((feature) => feature.key === key) ? key : DEFAULT_ROUTE;
+}
+
+export function routeFor(key) {
+  return FEATURES.find((feature) => feature.key === key) || FEATURES[0];
+}
