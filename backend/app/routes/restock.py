@@ -1,70 +1,139 @@
-"""Shop restock order routes.
+"""FastAPI router for Shop Restock Orders (/api/restock-orders)."""
 
-MVC role: Router. Owned by Md Moniruzzaman - "Shop Restock Orders".
-"""
-
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.controllers.restock_controller import RestockOrderController
+from app.core.permissions import (
+    RESTOCK_APPROVERS,
+    RESTOCK_DISPATCHERS,
+    RESTOCK_RECEIVERS,
+    RESTOCK_REQUESTERS,
+    RESTOCK_VIEWERS,
+    require_roles,
+)
 from app.database.session import get_db
+from app.models.user import User
 from app.schemas.restock import (
+    RestockApproveRequest,
+    RestockDispatchRequest,
     RestockItemCreate,
     RestockOrderCreate,
-    RestockOrderOut,
+    RestockReceiveRequest,
     RestockStatusUpdate,
 )
 
-router = APIRouter(
-    prefix="/restock-orders", tags=["Moniruzzaman | Shop Restock Orders"]
-)
+router = APIRouter(prefix="/restock-orders", tags=["Restock Orders"])
 
 
-@router.get("", response_model=list[RestockOrderOut])
+@router.get("/locations")
+def list_locations(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(*RESTOCK_VIEWERS, action="view restock locations")),
+):
+    return RestockOrderController(db).locations()
+
+
+@router.get("")
 def list_orders(
     status_filter: str | None = Query(default=None, alias="status"),
-    search: str | None = Query(default=None, max_length=100),
-    limit: int = Query(default=100, ge=1, le=300),
+    location_id: int | None = Query(default=None, gt=0),
+    search: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
+    _: User = Depends(require_roles(*RESTOCK_VIEWERS, action="view restock orders")),
 ):
     return RestockOrderController(db).index(
-        status_filter=status_filter, search=search, limit=limit
+        status_filter=status_filter,
+        location_id=location_id,
+        search=search,
+        limit=limit,
     )
 
 
-@router.get("/{order_id}", response_model=RestockOrderOut)
-def get_order(order_id: int, db: Session = Depends(get_db)):
+@router.get("/{order_id}")
+def get_order(
+    order_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(*RESTOCK_VIEWERS, action="view restock orders")),
+):
     return RestockOrderController(db).show(order_id)
 
 
-@router.post("", response_model=RestockOrderOut, status_code=status.HTTP_201_CREATED)
-def create_order(payload: RestockOrderCreate, db: Session = Depends(get_db)):
-    return RestockOrderController(db).store(payload)
-
-
-@router.patch("/{order_id}/status", response_model=RestockOrderOut)
-def update_status(
-    order_id: int, payload: RestockStatusUpdate, db: Session = Depends(get_db)
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_order(
+    payload: RestockOrderCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*RESTOCK_REQUESTERS, action="create restock orders")),
 ):
-    return RestockOrderController(db).update_status(order_id, payload)
+    return RestockOrderController(db).store(payload, user)
 
 
-@router.post(
-    "/{order_id}/items",
-    response_model=RestockOrderOut,
-    status_code=status.HTTP_201_CREATED,
-)
+@router.patch("/{order_id}/status")
+def update_status(
+    order_id: int,
+    payload: RestockStatusUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*RESTOCK_RECEIVERS, action="update restock order status")),
+):
+    return RestockOrderController(db).update_status(order_id, payload, user)
+
+
+@router.post("/{order_id}/approve")
+def approve_order(
+    order_id: int,
+    payload: RestockApproveRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*RESTOCK_APPROVERS, action="approve restock orders")),
+):
+    return RestockOrderController(db).approve(order_id, payload, user)
+
+
+@router.post("/{order_id}/dispatch")
+def dispatch_order(
+    order_id: int,
+    payload: RestockDispatchRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*RESTOCK_DISPATCHERS, action="dispatch restock orders")),
+):
+    return RestockOrderController(db).dispatch(order_id, payload, user)
+
+
+@router.post("/{order_id}/receive")
+def receive_order(
+    order_id: int,
+    payload: RestockReceiveRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*RESTOCK_RECEIVERS, action="receive restock orders")),
+):
+    return RestockOrderController(db).receive(order_id, payload, user)
+
+
+@router.post("/{order_id}/items", status_code=status.HTTP_201_CREATED)
 def add_item(
-    order_id: int, payload: RestockItemCreate, db: Session = Depends(get_db)
+    order_id: int,
+    payload: RestockItemCreate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(*RESTOCK_REQUESTERS, action="edit restock orders")),
 ):
     return RestockOrderController(db).add_item(order_id, payload)
 
 
-@router.delete("/{order_id}/items/{item_id}", response_model=RestockOrderOut)
-def remove_item(order_id: int, item_id: int, db: Session = Depends(get_db)):
+@router.delete("/{order_id}/items/{item_id}")
+def remove_item(
+    order_id: int,
+    item_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(*RESTOCK_REQUESTERS, action="edit restock orders")),
+):
     return RestockOrderController(db).remove_item(order_id, item_id)
 
 
 @router.delete("/{order_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_order(order_id: int, db: Session = Depends(get_db)):
+def delete_order(
+    order_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(*RESTOCK_APPROVERS, action="delete restock orders")),
+):
     RestockOrderController(db).destroy(order_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
