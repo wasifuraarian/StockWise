@@ -20,6 +20,7 @@ import {
   useSort,
 } from '../../shared/components/ui';
 import { api } from '../../services/client';
+import ShipmentsPanel from './ShipmentsPanel';
 
 const VEHICLE_STATUSES = ['AVAILABLE', 'IN_TRANSIT', 'MAINTENANCE'];
 const DRIVER_STATUSES = ['ACTIVE', 'ON_LEAVE', 'INACTIVE'];
@@ -357,6 +358,8 @@ export default function FleetPage() {
           </div>
         )}
       </Card>
+
+      <ShipmentsPanel vehicles={vehicles} onChanged={load} />
 
       {vehicleModal && (
         <Modal
