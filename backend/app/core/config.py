@@ -27,6 +27,32 @@ class Settings(BaseSettings):
     secret_key: str = ""
     token_ttl_minutes: int = 60 * 24 * 7
 
+    # POS Billing defaults (editable in backend/.env).
+    shop_name: str = "StockWise"
+    shop_address: str = "Dhaka, Bangladesh"
+    shop_phone: str = ""
+    vat_default_percent: float = 0.0
+    currency_symbol: str = "৳"
+
+    # Optional SMTP settings for emailed receipts (skipped safely when smtp_host is empty).
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = "StockWise"
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+
+    # Demand Forecast defaults.
+    forecast_lookback_days: int = 30
+    forecast_lead_time_days: int = 7
+    forecast_safety_stock_days: int = 3
+
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(self.smtp_host.strip() and (self.smtp_from_email.strip() or self.smtp_user.strip()))
+
     @property
     def database_url(self) -> URL:
         # URL.create escapes special characters (e.g. '@' in the password) safely.
