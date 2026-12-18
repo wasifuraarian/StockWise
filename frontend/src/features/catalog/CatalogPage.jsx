@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
@@ -6,6 +7,7 @@ import {
   Field,
   Input,
   PageHeader,
+  Select,
   Skeleton,
   Textarea,
   SearchBox,
@@ -13,6 +15,15 @@ import {
   useFeedback,
 } from '../../shared/components/ui';
 import { api } from '../../services/client';
+import SupplierProducts from './SupplierProducts';
+
+const PAYMENT_TERMS = ['Cash on Delivery', 'Net 7', 'Net 15', 'Net 30', 'Net 60'];
+
+const stars = (row) => {
+  if (!row.total_deliveries) return 'No ratings yet';
+  const filled = Math.round(Number(row.rating));
+  return `${'★'.repeat(filled)}${'☆'.repeat(5 - filled)} ${Number(row.rating).toFixed(1)}`;
+};
 
 const RESOURCES = {
   categories: {
@@ -54,10 +65,50 @@ const RESOURCES = {
       { key: 'symbol', label: 'Symbol', placeholder: 'kg', required: true },
     ],
   },
+  suppliers: {
+    singular: 'supplier',
+    title: 'Suppliers',
+    path: '/catalog/suppliers',
+    columns: [
+      { key: 'code', label: 'Code', muted: true },
+      { key: 'name', label: 'Name' },
+      { key: 'contact_person', label: 'Contact' },
+      { key: 'phone', label: 'Phone' },
+      { key: 'payment_terms', label: 'Terms' },
+      { key: 'rating', label: 'Rating', render: stars },
+      { key: 'product_count', label: 'Products', render: (row) => row.product_count ?? 0 },
+      { key: 'is_active', label: 'Status', render: (row) => (row.is_active ? 'Active' : 'Inactive') },
+    ],
+    fields: [
+      { key: 'name', label: 'Supplier name', placeholder: 'Sweet Source Ltd.', required: true },
+      { key: 'contact_person', label: 'Contact person', placeholder: 'Rahim Uddin' },
+      { key: 'email', label: 'Email', inputType: 'email', placeholder: 'sales@supplier.com' },
+      { key: 'phone', label: 'Phone', placeholder: '+8801XXXXXXXXX' },
+      {
+        key: 'payment_terms',
+        label: 'Payment terms',
+        type: 'select',
+        options: PAYMENT_TERMS.map((t) => ({ value: t, label: t })),
+        default: 'Net 30',
+        required: true,
+      },
+      {
+        key: 'is_active',
+        label: 'Status',
+        type: 'boolean',
+        options: [
+          { value: 'true', label: 'Active' },
+          { value: 'false', label: 'Inactive' },
+        ],
+        default: 'true',
+      },
+      { key: 'address', label: 'Address', type: 'textarea', placeholder: 'Optional' },
+    ],
+  },
 };
 
 const emptyForm = (resource) =>
-  Object.fromEntries(resource.fields.map((field) => [field.key, '']));
+  Object.fromEntries(resource.fields.map((field) => [field.key, field.default ?? '']));
 
 export default function CatalogPage() {
   const [tab, setTab] = useState('categories');
@@ -93,7 +144,14 @@ export default function CatalogPage() {
 
   const startEdit = (row) => {
     setEditingId(row.id);
-    setForm(Object.fromEntries(resource.fields.map((field) => [field.key, row[field.key] ?? ''])));
+    setForm(
+      Object.fromEntries(
+        resource.fields.map((field) => {
+          const value = row[field.key];
+          return [field.key, value === null || value === undefined ? '' : String(value)];
+        })
+      )
+    );
     setNotice('');
   };
 
@@ -109,7 +167,11 @@ export default function CatalogPage() {
     setNotice('');
     try {
       const payload = Object.fromEntries(
-        resource.fields.map((field) => [field.key, form[field.key]?.trim() || null])
+        resource.fields.map((field) => {
+          const raw = (form[field.key] ?? '').toString().trim();
+          if (field.type === 'boolean') return [field.key, raw === 'true'];
+          return [field.key, raw || null];
+        })
       );
       if (editingId) {
         await api.patch(`${resource.path}/${editingId}`, payload);
@@ -142,13 +204,45 @@ export default function CatalogPage() {
   };
 
   const needle = query.trim().toLowerCase();
-  const visible = rows.filter((row) => !needle || `${row.name} ${row.symbol ?? ''} ${row.description ?? ''}`.toLowerCase().includes(needle));
+  const visible = rows.filter(
+    (row) =>
+      !needle ||
+      `${row.name} ${row.symbol ?? ''} ${row.description ?? ''} ${row.code ?? ''} ${row.contact_person ?? ''} ${row.email ?? ''} ${row.phone ?? ''}`
+        .toLowerCase()
+        .includes(needle)
+  );
+
+  const renderInput = (field) => {
+    const value = form[field.key] ?? '';
+    const onChange = (event) => setForm({ ...form, [field.key]: event.target.value });
+    if (field.type === 'textarea') {
+      return <Textarea rows={3} value={value} onChange={onChange} />;
+    }
+    if (field.type === 'select' || field.type === 'boolean') {
+      return (
+        <Select value={value} required={field.required} onChange={onChange}>
+          {field.options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      );
+    }
+    return (
+      <Input
+        type={field.inputType}
+        value={value}
+        placeholder={field.placeholder}
+        required={field.required}
+        onChange={onChange}
+      />
+    );
+  };
 
   return (
     <>
-      <PageHeader
-        title="Category, Brand & Unit Management"
-      />
+      <PageHeader title="Category, Brand, Unit & Supplier Management" />
 
       <div className="tabs">
         {Object.entries(RESOURCES).map(([key, item]) => (
@@ -164,31 +258,11 @@ export default function CatalogPage() {
       </div>
 
       <div className="split">
-        <Card
-          title={editingId ? `Edit ${resource.singular}` : `Add ${resource.singular}`}
-        >
+        <Card title={editingId ? `Edit ${resource.singular}` : `Add ${resource.singular}`}>
           <form onSubmit={submit} className="form-stack">
             {resource.fields.map((field) => (
               <Field key={field.key} label={field.label}>
-                {field.type === 'textarea' ? (
-                  <Textarea
-                    rows={3}
-                    value={form[field.key] ?? ''}
-                   
-                    onChange={(event) =>
-                      setForm({ ...form, [field.key]: event.target.value })
-                    }
-                  />
-                ) : (
-                  <Input
-                    value={form[field.key] ?? ''}
-                   
-                    required={field.required}
-                    onChange={(event) =>
-                      setForm({ ...form, [field.key]: event.target.value })
-                    }
-                  />
-                )}
+                {renderInput(field)}
               </Field>
             ))}
             <div className="form-actions">
@@ -222,10 +296,14 @@ export default function CatalogPage() {
                 </thead>
                 <tbody>
                   {visible.map((row) => (
-                    <tr key={row.id} className={`is-clickable ${editingId === row.id ? 'is-editing' : ''}`} onClick={() => startEdit(row)}>
+                    <tr
+                      key={row.id}
+                      className={`is-clickable ${editingId === row.id ? 'is-editing' : ''}`}
+                      onClick={() => startEdit(row)}
+                    >
                       {resource.columns.map((column) => (
                         <td key={column.key} className={column.muted ? 'muted' : ''}>
-                          {row[column.key] || '—'}
+                          {column.render ? column.render(row) : row[column.key] || '—'}
                         </td>
                       ))}
                       <td className="align-right">
@@ -246,6 +324,10 @@ export default function CatalogPage() {
           )}
         </Card>
       </div>
+
+      {tab === 'suppliers' && editingId && (
+        <SupplierProducts supplierId={editingId} onChanged={load} />
+      )}
     </>
   );
 }
