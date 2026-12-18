@@ -1,0 +1,10 @@
+# dependencies and build output
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+frontend/dist/
+
+# local configuration and secrets (backend/.env.example is the template)
+backend/.env
+backend/.secret_key

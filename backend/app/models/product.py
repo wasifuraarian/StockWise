@@ -7,12 +7,30 @@ and writes them.
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, Numeric, String, Text, func, or_, select
+from sqlalchemy import (
+    Boolean,
+    Date,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+    or_,
+    select,
+    text,
+)
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.database.base import Base
 from app.models.base import Model, TimestampMixin
 from app.models.catalog import Brand, Category, Unit
+
+
+def _track_expiry_default(context) -> bool:
+    """Products inserted with an expiry date are expiry-tracked unless told otherwise."""
+    return context.get_current_parameters().get("expiry_date") is not None
 
 
 class Product(Base, Model, TimestampMixin):
@@ -38,6 +56,17 @@ class Product(Base, Model, TimestampMixin):
     stock_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reorder_level: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Expiry tracking settings: on/off, and how many days before the date it counts as "expiring".
+    track_expiry: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=_track_expiry_default, server_default=text("0")
+    )
+    expiry_alert_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30, server_default=text("30")
+    )
+    # Product photograph, stored as a small "data:image/...;base64,..." string.
+    photo: Mapped[str | None] = mapped_column(
+        Text().with_variant(MEDIUMTEXT(), "mysql"), nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     category: Mapped[Category | None] = relationship(lazy="joined")
@@ -55,6 +84,27 @@ class Product(Base, Model, TimestampMixin):
     @property
     def unit_symbol(self) -> str | None:
         return self.unit.symbol if self.unit else None
+
+    @property
+    def days_to_expiry(self) -> int | None:
+        """Days until the expiry date (negative once it has passed); None when not tracked."""
+        if not self.track_expiry or self.expiry_date is None:
+            return None
+        return (self.expiry_date - date.today()).days
+
+    @property
+    def expiry_status(self) -> str:
+        """NOT_TRACKED | NO_DATE | OK | EXPIRING | EXPIRED."""
+        if not self.track_expiry:
+            return "NOT_TRACKED"
+        days = self.days_to_expiry
+        if days is None:
+            return "NO_DATE"
+        if days < 0:
+            return "EXPIRED"
+        if days <= self.expiry_alert_days:
+            return "EXPIRING"
+        return "OK"
 
     @property
     def is_low_stock(self) -> bool:
@@ -86,23 +136,48 @@ class Product(Base, Model, TimestampMixin):
         search: str | None = None,
         category_id: int | None = None,
         brand_id: int | None = None,
+        unit_id: int | None = None,
         low_stock: bool = False,
+        expiry: str | None = None,
         include_inactive: bool = False,
+        only_inactive: bool = False,
     ) -> list["Product"]:
-        """SELECT the catalogue with the filters the controller asks for."""
+        """SELECT the catalogue with the filters the controller asks for.
+
+        expiry is one of: tracked, expiring (soon or already expired), expired.
+        """
         statement = select(cls).order_by(cls.name)
-        if not include_inactive:
+        if only_inactive:
+            statement = statement.where(cls.is_active.is_(False))
+        elif not include_inactive:
             statement = statement.where(cls.is_active.is_(True))
         if search:
             pattern = f"%{search.strip()}%"
-            statement = statement.where(or_(cls.name.like(pattern), cls.sku.like(pattern)))
+            statement = statement.where(
+                or_(
+                    cls.name.like(pattern),
+                    cls.sku.like(pattern),
+                    cls.description.like(pattern),
+                )
+            )
         if category_id is not None:
             statement = statement.where(cls.category_id == category_id)
         if brand_id is not None:
             statement = statement.where(cls.brand_id == brand_id)
+        if unit_id is not None:
+            statement = statement.where(cls.unit_id == unit_id)
         if low_stock:
             statement = statement.where(cls.stock_quantity <= cls.reorder_level)
-        return list(db.scalars(statement).all())
+        if expiry:
+            statement = statement.where(cls.track_expiry.is_(True))
+        products = list(db.scalars(statement).all())
+        # Expiry windows depend on each product's own alert days, so they are
+        # applied here instead of in SQL (portable across MySQL and MariaDB).
+        if expiry == "expired":
+            products = [p for p in products if p.expiry_status == "EXPIRED"]
+        elif expiry == "expiring":
+            products = [p for p in products if p.expiry_status in ("EXPIRING", "EXPIRED")]
+        return products
 
     @classmethod
     def sku_exists(cls, db: Session, sku: str, exclude_id: int | None = None) -> bool:
@@ -111,6 +186,20 @@ class Product(Base, Model, TimestampMixin):
         if exclude_id is not None:
             statement = statement.where(cls.id != exclude_id)
         return db.scalar(statement) is not None
+
+    @classmethod
+    def expiry_counts(cls, db: Session) -> dict:
+        """SELECT the expiry-tracked products and count the expiring / expired ones."""
+        tracked = list(
+            db.scalars(
+                select(cls).where(cls.is_active.is_(True), cls.track_expiry.is_(True))
+            ).all()
+        )
+        return {
+            "tracked": len(tracked),
+            "expiring": sum(1 for p in tracked if p.expiry_status == "EXPIRING"),
+            "expired": sum(1 for p in tracked if p.expiry_status == "EXPIRED"),
+        }
 
     @classmethod
     def stock_summary(cls, db: Session) -> dict:

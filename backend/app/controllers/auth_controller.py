@@ -29,6 +29,10 @@ LOCK_SECONDS = 60
 _failures: dict[str, tuple[int, float]] = {}
 
 
+def _label(role: str) -> str:
+    return role.replace("_", " ").title()
+
+
 class AuthController:
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -41,6 +45,9 @@ class AuthController:
             full_name=payload.full_name,
             email=payload.email,
             password_hash=hash_password(payload.password),
+            # The very first account runs the business; later accounts get a
+            # role from the owner (Shop & Staff Management).
+            role="OWNER" if User.count_all(self.db) == 0 else "CASHIER",
         ).save(self.db)
         user.record_login(self.db)
         return render_auth(user, create_access_token(user.id))
@@ -57,8 +64,25 @@ class AuthController:
         if not user.is_active:
             raise UnauthorizedError("This account has been disabled.")
         _failures.pop(payload.email, None)
+        self._check_login_as(user, payload.login_as)
         user.record_login(self.db)
         return render_auth(user, create_access_token(user.id))
+
+    @staticmethod
+    def _check_login_as(user: User, login_as: str | None) -> None:
+        """The 'Sign in as' choice must match the account's real role exactly.
+
+        The role always comes from the database; the choice can only be refused,
+        it never grants anything. This runs after the password was verified.
+        """
+        if login_as is None:
+            return
+        actual = (user.role or "CASHIER").upper()
+        if actual != login_as:
+            raise UnauthorizedError(
+                f"This account is registered as {_label(actual)}, not {_label(login_as)}. "
+                f"Choose \"{_label(actual)}\" to sign in."
+            )
 
     def me(self, user: User) -> dict:
         """GET /api/auth/me - the account behind the current token."""

@@ -19,6 +19,10 @@ class User(Base, Model, TimestampMixin):
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # OWNER | WAREHOUSE_MANAGER | SHOP_MANAGER | CASHIER (see app/core/permissions.py)
+    role: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="CASHIER", server_default="CASHIER"
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     @classmethod

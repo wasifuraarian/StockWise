@@ -4,21 +4,52 @@ Usage (from the backend folder):
     .venv\\Scripts\\python.exe -m app.database.seed
 """
 
+import re
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import create_engine, select, text
 
 import app.models  # noqa: F401
+from app.core.config import settings
 from app.database.base import Base
 from app.database.session import SessionLocal, engine
 from app.models.catalog import Brand, Category, Unit
 from app.models.fleet import Driver, Vehicle
+from app.models.location import Location
 from app.models.product import Product
 from app.models.restock import RestockItem, RestockOrder
 from app.models.stock import StockCount
 
 
+def ensure_database() -> None:
+    """Create the `stockwise` database when it does not exist yet, and say clearly
+    why when MySQL cannot be reached (wrong port, not started, wrong password)."""
+    name = settings.db_name.strip()
+    if not re.fullmatch(r"\w+", name):
+        raise SystemExit(f"DB_NAME '{name}' in backend/.env is not a valid database name.")
+    server = create_engine(settings.database_url.set(database=None), isolation_level="AUTOCOMMIT")
+    try:
+        with server.connect() as connection:
+            connection.execute(
+                text(
+                    f"CREATE DATABASE IF NOT EXISTS `{name}` "
+                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                )
+            )
+    except Exception as exc:
+        raise SystemExit(
+            f"\nCannot connect to MySQL at {settings.db_host}:{settings.db_port} "
+            f"as user '{settings.db_user}'.\n"
+            "Check that MySQL is started in XAMPP, and that DB_PORT, DB_USER and "
+            "DB_PASSWORD in backend\\.env match XAMPP.\n"
+            f"Details: {exc}"
+        ) from exc
+    finally:
+        server.dispose()
+
+
 def seed() -> None:
+    ensure_database()
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -221,23 +252,43 @@ def seed() -> None:
         db.add_all([pending_order, approved_order])
         db.flush()
 
-        db.add(
-            StockCount(
-                count_number=f"SC-{today.year}-0001",
-                product_id=products[4].id,
-                system_quantity=92,
-                counted_quantity=90,
-                difference=-2,
-                reason="Two packs damaged during handling",
-                counted_by="Md. Wasifur Rahman",
-            )
+        # Stock locations and sample counts (Stock Count & Adjustment).
+        locations = Location.ensure_defaults(db, commit=False)
+        warehouse = next(loc for loc in locations if loc.is_primary)
+        db.add_all(
+            [
+                StockCount(
+                    count_number=f"SC-{today.year}-0001",
+                    product_id=products[4].id,
+                    location_id=warehouse.id,
+                    system_quantity=92,
+                    counted_quantity=90,
+                    difference=-2,
+                    reason="Two packs damaged during handling",
+                    counted_by="Md. Wasifur Rahman",
+                    status="APPROVED",
+                    reviewed_by="Owner",
+                    review_note="Damage confirmed",
+                ),
+                StockCount(
+                    count_number=f"SC-{today.year}-0002",
+                    product_id=products[3].id,
+                    location_id=warehouse.id,
+                    system_quantity=6,
+                    counted_quantity=4,
+                    difference=-2,
+                    reason="Shelf check before the weekend",
+                    counted_by="Md. Wasifur Rahman",
+                    status="PENDING",
+                ),
+            ]
         )
 
         db.commit()
         print("Seed complete.")
         print(f"  units={len(units)} categories={len(categories)} brands={len(brands)}")
         print(f"  products={len(products)} drivers={len(drivers)} vehicles={len(vehicles)}")
-        print("  restock orders=2 stock counts=1")
+        print("  restock orders=2 stock counts=2 locations=3")
     except Exception:
         db.rollback()
         raise

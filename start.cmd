@@ -34,9 +34,12 @@ type nul > "%~dp0backend\.venv\.deps-ready"
 :deps_ready
 
 REM 2. Create .env from the example, then let the user edit it.
-if exist "%ENVFILE%" goto env_ready
+if not exist "%ENVFILE%" goto env_create
+for %%A in ("%ENVFILE%") do if %%~zA==0 goto env_create
+goto env_ready
+:env_create
 echo [2/5] Creating backend\.env from backend\.env.example...
-copy "%~dp0backend\.env.example" "%ENVFILE%" >nul
+copy /y "%~dp0backend\.env.example" "%ENVFILE%" >nul
 echo.
 echo backend\.env has been created with XAMPP defaults:
 echo DB_USER=root, DB_PASSWORD is blank, DB_PORT=3307.

@@ -1,6 +1,7 @@
 """Sign-in and registration contracts."""
 
 import re
+from typing import Literal
 
 from pydantic import ConfigDict, Field, field_validator
 
@@ -46,12 +47,18 @@ class RegisterRequest(_AuthInput):
 class LoginRequest(_AuthInput):
     email: str = Field(max_length=255)
     password: str = Field(min_length=1, max_length=128)
+    # The "Sign in as" choice on the login screen. The server checks it against
+    # the account's real role; it never grants a role. Omitted = no check.
+    login_as: Literal[
+        "OWNER", "WAREHOUSE_MANAGER", "SHOP_MANAGER", "CASHIER", "SUPPLIER", "DRIVER"
+    ] | None = None
 
 
 class UserOut(OutputModel):
     id: int
     full_name: str
     email: str
+    role: str = "CASHIER"
 
 
 class AuthOut(OutputModel):
