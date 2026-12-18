@@ -15,18 +15,7 @@ from app.core.dependencies import require_user
 from app.core.exceptions import DomainError
 from app.database.base import Base
 from app.database.session import engine
-from app.routes import (
-    alerts,
-    auth,
-    catalog,
-    fleet,
-    forecast,
-    products,
-    restock,
-    sales,
-    stock,
-    system,
-)
+from app.routes import alerts, auth, catalog, fleet, products, purchase_orders, restock, stock, system
 
 log = logging.getLogger("stockwise")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -47,7 +36,7 @@ async def lifespan(_: FastAPI):
 
 
 def create_app() -> FastAPI:
-    application = FastAPI(title="StockWise API", version="1.1.0", lifespan=lifespan)
+    application = FastAPI(title="StockWise API", version="1.0.0", lifespan=lifespan)
 
     application.add_middleware(
         CORSMiddleware,
@@ -75,7 +64,7 @@ def create_app() -> FastAPI:
     # Health and sign-in/registration are public; every other route needs a login.
     for module in (system, auth):
         application.include_router(module.router, prefix="/api")
-    for module in (catalog, products, stock, fleet, restock, alerts, sales, forecast):
+    for module in (catalog, products, stock, fleet, restock, alerts, purchase_orders):
         application.include_router(
             module.router, prefix="/api", dependencies=[Depends(require_user)]
         )
