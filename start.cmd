@@ -18,11 +18,26 @@ set "ENVFILE=%~dp0backend\.env"
 set "APP_PORT=8001"
 
 REM 1. Check Python and create the virtual environment on first run.
-if exist "%PY%" goto venv_ready
+REM    A .venv copied from another computer points at that computer's Python and
+REM    cannot run here, so detect that and rebuild it.
+if not exist "%PY%" goto venv_create
+"%PY%" -c "import sys" >nul 2>nul
+if not errorlevel 1 goto venv_ready
+echo [1/5] The existing Python environment does not work on this computer. Rebuilding it...
+rmdir /s /q "%~dp0backend\.venv"
+
+:venv_create
+set "PYCMD="
+where py >nul 2>nul
+if not errorlevel 1 set "PYCMD=py -3"
+if defined PYCMD goto venv_make
 where python >nul 2>nul
 if errorlevel 1 goto no_python
+set "PYCMD=python"
+
+:venv_make
 echo [1/5] Creating Python virtual environment...
-python -m venv "%~dp0backend\.venv"
+%PYCMD% -m venv "%~dp0backend\.venv"
 if errorlevel 1 goto setup_error
 
 :venv_ready
@@ -61,7 +76,7 @@ echo Using system Node.js and npm:
 node --version
 call npm.cmd --version
 if errorlevel 1 goto no_node
-if exist "%~dp0frontend\node_modules" goto frontend_deps_ready
+if exist "%~dp0frontend\node_modules\.bin\vite.cmd" goto frontend_deps_ready
 echo [3/5] Installing React frontend packages (first run)...
 pushd "%~dp0frontend"
 call npm.cmd install
