@@ -5,8 +5,8 @@ import {
   openPrintableHtml,
   readCurrentUser,
   swApi,
-} from '../features/shared/swApi';
-import '../features/shared/swFeatures.css';
+} from '../shared/swApi';
+import '../shared/swFeatures.css';
 
 const PAYMENT_OPTIONS = ['CASH', 'CARD', 'MOBILE'];
 

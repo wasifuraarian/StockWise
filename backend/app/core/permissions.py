@@ -1,11 +1,4 @@
-"""Role-based permissions used by the Product Catalogue and Stock Count features.
-
-MVC role: Router helper. Owned by Md. Wasifur Rahman.
-
-The roles come from the project requirement: owner, warehouse manager,
-shop manager and cashier. Assigning roles to people is part of the
-"Shop & Staff Management" feature; this module only *checks* them.
-"""
+"""Role-based permissions shared by StockWise API routers."""
 
 from fastapi import Depends
 
@@ -13,22 +6,40 @@ from app.core.dependencies import require_user
 from app.core.exceptions import DomainError
 from app.models.user import User
 
+
+# Core user roles
 OWNER = "OWNER"
 WAREHOUSE_MANAGER = "WAREHOUSE_MANAGER"
 SHOP_MANAGER = "SHOP_MANAGER"
 CASHIER = "CASHIER"
-# External logins (not shop staff): a supplier answering quotations and a delivery person.
 SUPPLIER = "SUPPLIER"
 DRIVER = "DRIVER"
 
 ROLES = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER, CASHIER, SUPPLIER, DRIVER)
 
-# Who may add, edit and remove products.
+
+# Product Catalogue and Stock Count
 CATALOGUE_EDITORS = (OWNER, WAREHOUSE_MANAGER)
-# Who may enter a physical stock count.
 COUNT_RECORDERS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
-# Who may approve or reject a stock adjustment.
 COUNT_APPROVERS = (OWNER,)
+
+
+# Demand Forecast
+FORECAST_VIEWERS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
+
+
+# Shop Restock Orders
+RESTOCK_VIEWERS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
+RESTOCK_REQUESTERS = (OWNER, SHOP_MANAGER)
+RESTOCK_APPROVERS = (OWNER, WAREHOUSE_MANAGER)
+RESTOCK_DISPATCHERS = (OWNER, WAREHOUSE_MANAGER)
+RESTOCK_RECEIVERS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
+
+
+# POS Billing and Sales History
+POS_VIEWERS = (OWNER, SHOP_MANAGER, CASHIER)
+POS_OPERATORS = (OWNER, SHOP_MANAGER, CASHIER)
+POS_VOIDERS = (OWNER, SHOP_MANAGER)
 
 
 class ForbiddenError(DomainError):
@@ -43,7 +54,8 @@ def require_roles(*roles: str, action: str = "do this"):
     def checker(user: User = Depends(require_user)) -> User:
         if (user.role or CASHIER).upper() not in roles:
             allowed = " or ".join(role.replace("_", " ").title() for role in roles)
-            raise ForbiddenError(f"Only an {allowed} can {action}." if allowed[0] in "AEIOU" else f"Only a {allowed} can {action}.")
+            article = "an" if allowed and allowed[0] in "AEIOU" else "a"
+            raise ForbiddenError(f"Only {article} {allowed} can {action}.")
         return user
 
     return checker
