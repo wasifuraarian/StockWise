@@ -1,5 +1,6 @@
 """All SQLAlchemy models of StockWise (imported for metadata discovery)."""
 
+from app.models.alert import Alert
 from app.models.catalog import Brand, Category, Unit
 from app.models.fleet import Driver, Vehicle
 from app.models.product import Product
@@ -8,6 +9,7 @@ from app.models.stock import StockCount
 from app.models.user import User
 
 __all__ = [
+    "Alert",
     "Brand",
     "Category",
     "Unit",

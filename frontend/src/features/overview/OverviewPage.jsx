@@ -19,21 +19,24 @@ export default function OverviewPage({ onNavigate }) {
   const [summary, setSummary] = useState(null);
   const [orders, setOrders] = useState([]);
   const [low, setLow] = useState([]);
+  const [alertSummary, setAlertSummary] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [stockSummary, orderList, lowList] = await Promise.all([
+        const [stockSummary, orderList, lowList, alertCounts] = await Promise.all([
           api.get('/stock/summary'),
           api.get('/restock-orders?limit=100'),
           api.get('/products?low_stock=true'),
+          api.get('/alerts/summary'),
         ]);
         if (!active) return;
         setSummary(stockSummary);
         setOrders(orderList);
         setLow(lowList);
+        setAlertSummary(alertCounts);
       } catch (err) {
         if (active) setError(err.message);
       } finally {
@@ -73,6 +76,7 @@ export default function OverviewPage({ onNavigate }) {
           <Stat label="Out of stock" tone="danger" value={summary?.out_of_stock ?? 0} onClick={() => onNavigate('products', { lowStock: true })} />
           <Stat label="Units on hand" value={summary?.total_units ?? 0} onClick={() => onNavigate('stock')} />
           <Stat label="Open orders" value={openOrders.length} onClick={() => onNavigate('restock')} />
+          <Stat label="Active alerts" tone={alertSummary?.unread ? 'danger' : 'ok'} value={alertSummary?.total ?? 0} onClick={() => onNavigate('alerts')} />
         </div>
       )}
 

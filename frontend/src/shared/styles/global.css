@@ -884,3 +884,35 @@ tr.is-editing { background: #eef2ff; box-shadow: inset 3px 0 0 var(--primary); }
 .signout { flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 9px; background: transparent; color: #98a2b3; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
 .signout:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .signout svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------------------------------------------------------- stock alerts */
+.alert-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.alert-summary-grid .card { display: flex; flex-direction: column; gap: 8px; }
+.alert-summary-grid strong { font-size: 1.65rem; line-height: 1.2; }
+.alert-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 16px; }
+.alert-filters select { min-width: 190px; }
+.alert-check { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: .9rem; }
+.alert-check input { accent-color: var(--primary); }
+.alert-list { display: grid; gap: 10px; }
+.alert-item { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.alert-item.is-unread { border-left: 4px solid var(--primary); }
+.alert-item.is-resolved { opacity: .68; }
+.alert-item-main { min-width: 0; }
+.alert-item-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.alert-item-main p { margin: 8px 0 5px; color: var(--muted); }
+.alert-item-main small { color: var(--muted); }
+.alert-item-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+@media (max-width: 900px) {
+  .alert-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .alert-item { align-items: flex-start; flex-direction: column; }
+  .alert-item-actions { width: 100%; }
+}
+@media (max-width: 520px) {
+  .alert-summary-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .alert-filters { align-items: flex-start; flex-direction: column; }
+}

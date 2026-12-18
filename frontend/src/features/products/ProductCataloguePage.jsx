@@ -103,7 +103,7 @@ export default function ProductCataloguePage({ params }) {
   const [expirySummary, setExpirySummary] = useState({ tracked: 0, expiring: 0, expired: 0 });
 
   const [filters, setFilters] = useState({
-    search: '',
+    search: params?.search || '',
     category_id: '',
     brand_id: '',
     unit_id: '',

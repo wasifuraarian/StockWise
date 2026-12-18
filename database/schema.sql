@@ -19,6 +19,7 @@ USE stockwise;
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS `alerts`;
 DROP TABLE IF EXISTS `shipment_events`;
 DROP TABLE IF EXISTS `stock_counts`;
 DROP TABLE IF EXISTS `shipments`;
@@ -242,3 +243,32 @@ INSERT IGNORE INTO locations (name, kind, is_primary, is_active) VALUES
   ('Main Warehouse', 'WAREHOUSE', 1, 1),
   ('StockWise Dhanmondi Branch', 'SHOP', 0, 1),
   ('StockWise Uttara Branch', 'SHOP', 0, 1);
+
+
+-- Persisted low-stock and expiry alert inbox.
+CREATE TABLE alerts (
+    id INTEGER NOT NULL AUTO_INCREMENT,
+    product_id INTEGER NOT NULL,
+    location_id INTEGER NOT NULL,
+    alert_type VARCHAR(30) NOT NULL,
+    severity VARCHAR(15) NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    message TEXT NOT NULL,
+    current_quantity INTEGER,
+    threshold_quantity INTEGER,
+    expiry_date DATE,
+    days_remaining INTEGER,
+    is_read BOOL NOT NULL DEFAULT 0,
+    is_active BOOL NOT NULL DEFAULT 1,
+    resolved_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT (now()),
+    updated_at DATETIME NOT NULL DEFAULT (now()),
+    PRIMARY KEY (id),
+    CONSTRAINT uq_alert_product_location_type UNIQUE (product_id, location_id, alert_type),
+    FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE CASCADE,
+    FOREIGN KEY (location_id) REFERENCES locations (id) ON DELETE CASCADE,
+    INDEX ix_alerts_product_id (product_id),
+    INDEX ix_alerts_location_id (location_id),
+    INDEX ix_alerts_alert_type (alert_type),
+    INDEX ix_alerts_is_active (is_active)
+);

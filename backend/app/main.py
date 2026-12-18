@@ -15,7 +15,7 @@ from app.core.dependencies import require_user
 from app.core.exceptions import DomainError
 from app.database.base import Base
 from app.database.session import engine
-from app.routes import auth, catalog, fleet, products, restock, stock, system
+from app.routes import alerts, auth, catalog, fleet, products, restock, stock, system
 
 log = logging.getLogger("stockwise")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -64,7 +64,7 @@ def create_app() -> FastAPI:
     # Health and sign-in/registration are public; every other route needs a login.
     for module in (system, auth):
         application.include_router(module.router, prefix="/api")
-    for module in (catalog, products, stock, fleet, restock):
+    for module in (catalog, products, stock, fleet, restock, alerts):
         application.include_router(
             module.router, prefix="/api", dependencies=[Depends(require_user)]
         )
