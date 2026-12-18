@@ -6,6 +6,7 @@ import DriverSchedule from './DriverSchedule';
 import ReceiverNotifications from './ReceiverNotifications';
 
 const blank = { source: 'WAREHOUSE', origin_location_id: '', origin_supplier: '', destination_location_id: '', weight_kg: '' };
+const STAGES = ['PACKED', 'DISPATCHED', 'IN_TRANSIT', 'DELIVERED'];
 
 export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
   const [tab, setTab] = useState('shipments');
@@ -84,15 +85,17 @@ export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
 
   return (
     <>
-      <Chips
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'shipments', label: 'Shipments', count: shipments.length },
-          { value: 'schedule', label: 'Driver schedule' },
-          { value: 'notifications', label: 'Receiver notifications', count: unread },
-        ]}
-      />
+      <div style={{ marginBottom: 14 }}>
+        <Chips
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'shipments', label: 'Shipments', count: shipments.length },
+            { value: 'schedule', label: 'Driver schedule' },
+            { value: 'notifications', label: 'Receiver notifications', count: unread },
+          ]}
+        />
+      </div>
 
       {tab === 'schedule' && <DriverSchedule drivers={drivers} onChanged={load} />}
       {tab === 'notifications' && (
@@ -101,7 +104,7 @@ export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
 
       {tab === 'shipments' && (
         <Card title="Shipments & delivery planning">
-          <form onSubmit={create} className="form-stack">
+          <form onSubmit={create} className="shipment-create-grid">
             <Field label="Shipment type">
               <Select
                 value={form.source}
@@ -148,51 +151,71 @@ export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
                   <tr><th>Shipment</th><th>Plan</th><th>Timeline</th><th /></tr>
                 </thead>
                 <tbody>
-                  {shipments.map((s) => (
-                    <tr key={s.id}>
-                      <td>
-                        <strong className="mono">{s.shipment_number}</strong>
-                        <div className="cell-sub">{s.origin} → {s.destination} · {s.weight_kg} kg</div>
-                      </td>
-                      <td>
-                        {s.delivery_date && (
-                          <div>{formatDate(s.delivery_date)} · {s.plate_number} · {s.driver_name}</div>
-                        )}
-                        {s.status === 'PACKED' && (
+                  {shipments.map((s) => {
+                    const stageIdx = STAGES.indexOf(s.status);
+                    return (
+                      <tr key={s.id}>
+                        <td>
+                          <strong className="mono">{s.shipment_number}</strong>
+                          <div className="route-track">
+                            <span>{s.origin}</span>
+                            <span className="route-line" aria-hidden="true" />
+                            <span>{s.destination}</span>
+                            <span className="mono muted">· {s.weight_kg} kg</span>
+                          </div>
+                        </td>
+                        <td>
+                          {s.delivery_date && (
+                            <div className="cell-sub" style={{ marginBottom: 6 }}>
+                              {formatDate(s.delivery_date)} · {s.plate_number} · {s.driver_name}
+                            </div>
+                          )}
+                          {s.status === 'PACKED' && (
+                            <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
+                              <Select value={plans[s.id]?.vehicle_id || ''} onChange={(e) => setPlan(s.id, 'vehicle_id', e.target.value)}>
+                                <option value="">Vehicle</option>
+                                {vehicles.map((v) => (
+                                  <option key={v.id} value={v.id}>{v.plate_number} ({v.capacity_kg} kg)</option>
+                                ))}
+                              </Select>
+                              <Input type="date" value={plans[s.id]?.delivery_date || ''} onChange={(e) => setPlan(s.id, 'delivery_date', e.target.value)} />
+                              <Button variant="ghost" disabled={!plans[s.id]?.vehicle_id || !plans[s.id]?.delivery_date} onClick={() => plan(s.id)}>
+                                Plan
+                              </Button>
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <Badge tone={s.status === 'DELIVERED' ? 'ok' : 'info'}>{s.status.replace('_', ' ')}</Badge>
+                          <div className="milestone-bar" aria-hidden="true">
+                            {STAGES.map((st, idx) => (
+                              <span
+                                key={st}
+                                className={`milestone-step ${idx < stageIdx ? 'is-on' : idx === stageIdx ? 'is-active' : ''}`}
+                              />
+                            ))}
+                          </div>
+                          {s.events.map((e) => (
+                            <div key={e.status} className="cell-sub">
+                              {e.status.replace('_', ' ')} · {new Date(e.created_at).toLocaleString()}
+                            </div>
+                          ))}
+                        </td>
+                        <td className="align-right">
                           <div className="row-actions">
-                            <Select value={plans[s.id]?.vehicle_id || ''} onChange={(e) => setPlan(s.id, 'vehicle_id', e.target.value)}>
-                              <option value="">Vehicle</option>
-                              {vehicles.map((v) => (
-                                <option key={v.id} value={v.id}>{v.plate_number} ({v.capacity_kg} kg)</option>
-                              ))}
-                            </Select>
-                            <Input type="date" value={plans[s.id]?.delivery_date || ''} onChange={(e) => setPlan(s.id, 'delivery_date', e.target.value)} />
-                            <Button variant="ghost" disabled={!plans[s.id]?.vehicle_id || !plans[s.id]?.delivery_date} onClick={() => plan(s.id)}>
-                              Plan
-                            </Button>
+                            {s.status !== 'DELIVERED' && (
+                              <Button onClick={() => advance(s.id)}>Next status</Button>
+                            )}
+                            {s.status === 'PACKED' && (
+                              <Button variant="danger" onClick={() => run(() => api.del(`/fleet/shipments/${s.id}`), 'Shipment deleted')}>
+                                Delete
+                              </Button>
+                            )}
                           </div>
-                        )}
-                      </td>
-                      <td>
-                        <Badge tone={s.status === 'DELIVERED' ? 'ok' : 'info'}>{s.status.replace('_', ' ')}</Badge>
-                        {s.events.map((e) => (
-                          <div key={e.status} className="cell-sub">
-                            {e.status.replace('_', ' ')} · {new Date(e.created_at).toLocaleString()}
-                          </div>
-                        ))}
-                      </td>
-                      <td className="align-right">
-                        {s.status !== 'DELIVERED' && (
-                          <Button onClick={() => advance(s.id)}>Next status</Button>
-                        )}
-                        {s.status === 'PACKED' && (
-                          <Button variant="danger" onClick={() => run(() => api.del(`/fleet/shipments/${s.id}`), 'Shipment deleted')}>
-                            Delete
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

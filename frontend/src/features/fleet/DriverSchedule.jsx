@@ -73,9 +73,17 @@ export default function DriverSchedule({ drivers = [], mine = false, onChanged }
         <EmptyState title="No deliveries on this date" />
       ) : (
         <>
-          <p className="muted">
-            {stops.length} stop{stops.length > 1 ? 's' : ''} · {totalKg} kg · vehicle {vehicle}
-          </p>
+          <div className="schedule-summary-strip">
+            <span>{stops.length} stop{stops.length > 1 ? 's' : ''}</span>
+            <span>·</span>
+            <span>{totalKg} kg total</span>
+            {vehicle && (
+              <>
+                <span>·</span>
+                <span className="plate-tag">{vehicle}</span>
+              </>
+            )}
+          </div>
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -84,10 +92,15 @@ export default function DriverSchedule({ drivers = [], mine = false, onChanged }
               <tbody>
                 {stops.map((stop, index) => (
                   <tr key={stop.id}>
-                    <td>{index + 1}</td>
+                    <td className="mono muted">{String(index + 1).padStart(2, '0')}</td>
                     <td>
                       <strong className="mono">{stop.shipment_number}</strong>
-                      <div className="cell-sub">{stop.origin} → {stop.destination} · {stop.weight_kg} kg</div>
+                      <div className="route-track">
+                        <span>{stop.origin}</span>
+                        <span className="route-line" aria-hidden="true" />
+                        <span>{stop.destination}</span>
+                        <span className="mono muted">· {stop.weight_kg} kg</span>
+                      </div>
                     </td>
                     <td>
                       <Badge tone={stop.status === 'DELIVERED' ? 'ok' : 'info'}>{stop.status.replace('_', ' ')}</Badge>

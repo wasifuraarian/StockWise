@@ -217,7 +217,7 @@ export default function FleetPage() {
 
       <div className="stat-grid">
         <Stat label="Vehicles" value={vehicles.length} />
-        <Stat label="Available now" onClick={() => setVf(vf === 'AVAILABLE' ? '' : 'AVAILABLE')} active={vf === 'AVAILABLE'} value={vehicles.filter((vehicle) => vehicle.status === 'AVAILABLE').length} />
+        <Stat label="Available now" tone="ok" onClick={() => setVf(vf === 'AVAILABLE' ? '' : 'AVAILABLE')} active={vf === 'AVAILABLE'} value={vehicles.filter((vehicle) => vehicle.status === 'AVAILABLE').length} />
         <Stat label="Drivers" value={drivers.length} />
         <Stat label="Unassigned vehicles" value={vehicles.filter((vehicle) => !vehicle.driver_id).length} />
       </div>
@@ -261,9 +261,11 @@ export default function FleetPage() {
               <tbody>
                 {vSort.apply(shownVehicles).map((vehicle) => (
                   <tr key={vehicle.id}>
-                    <td className="mono">{vehicle.plate_number}</td>
+                    <td>
+                      <span className="plate-tag">{vehicle.plate_number}</span>
+                    </td>
                     <td>{vehicle.model}</td>
-                    <td className="align-right">{vehicle.capacity_kg} kg</td>
+                    <td className="align-right mono">{vehicle.capacity_kg} kg</td>
                     <td>
                       <Badge tone={statusTone[vehicle.status] || 'neutral'}>
                         {vehicle.status.replace('_', ' ')}
@@ -376,7 +378,6 @@ export default function FleetPage() {
               <Input
                 required
                 value={vehicleForm.plate_number}
-               
                 onChange={(event) => setVehicleForm({ ...vehicleForm, plate_number: event.target.value })}
               />
             </Field>
@@ -384,7 +385,6 @@ export default function FleetPage() {
               <Input
                 required
                 value={vehicleForm.model}
-               
                 onChange={(event) => setVehicleForm({ ...vehicleForm, model: event.target.value })}
               />
             </Field>
@@ -437,7 +437,6 @@ export default function FleetPage() {
               <Input
                 required
                 value={driverForm.phone}
-               
                 onChange={(event) => setDriverForm({ ...driverForm, phone: event.target.value })}
               />
             </Field>
@@ -445,7 +444,6 @@ export default function FleetPage() {
               <Input
                 required
                 value={driverForm.license_number}
-               
                 onChange={(event) => setDriverForm({ ...driverForm, license_number: event.target.value })}
               />
             </Field>

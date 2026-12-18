@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BrandMark } from '../../shared/components/ui';
 import { useAuth } from './AuthProvider';
 import './auth.css';
 
@@ -166,9 +167,9 @@ const STACKS = [
 ];
 const LOW_CRATE = '2-1-0'; // the amber one that needs a reorder
 const PALETTES = [
-  ['#a5b4fc', '#6366f1', '#4338ca'],
-  ['#c4b5fd', '#8b5cf6', '#6d28d9'],
-  ['#93c5fd', '#4f7df0', '#3730a3'],
+  ['#f28c6a', '#d94e1f', '#9c3211'],
+  ['#6cc5a7', '#0f6b4e', '#0a4834'],
+  ['#e8e2d5', '#c8bfa9', '#998f7a'],
 ];
 const AMBER = ['#fde68a', '#f59e0b', '#b45309'];
 const W = 46;
@@ -201,18 +202,23 @@ function buildCrates() {
 
 const CRATES = buildCrates();
 
-function ShelfPanel() {
+function ShelfPanel({ activeRole, mode }) {
+  const selectedRole = LOGIN_ROLES.find((r) => r.value === activeRole) || LOGIN_ROLES[0];
   return (
     <aside className="auth-hero" aria-hidden="true">
       <div className="hero-glow hero-glow-a" />
       <div className="hero-glow hero-glow-b" />
 
-      <div className="hero-brand">
-        <div className="brand-mark">SW</div>
-        <strong>StockWise</strong>
+      <div className="hero-top-bar">
+        <div className="hero-brand">
+          <BrandMark />
+          <strong>StockWise</strong>
+        </div>
+        <span className="hero-coord">BAY-04 // LIVE LEDGER</span>
       </div>
 
       <div className="hero-copy">
+        <span className="hero-eyebrow">Shop · Warehouse · Fleet Dispatch</span>
         <h2>Every shelf, counted.</h2>
         <p>Track stock levels, approve restocks and send out deliveries from one place.</p>
       </div>
@@ -221,8 +227,8 @@ function ShelfPanel() {
         <svg viewBox="0 0 520 430" className="crates" role="presentation">
           <defs>
             <radialGradient id="floor" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#818cf8" stopOpacity="0.5" />
-              <stop offset="100%" stopColor="#818cf8" stopOpacity="0" />
+              <stop offset="0%" stopColor="#d94e1f" stopOpacity="0.42" />
+              <stop offset="100%" stopColor="#d94e1f" stopOpacity="0" />
             </radialGradient>
           </defs>
           <ellipse cx="260" cy="300" rx="235" ry="92" fill="url(#floor)" className="floor" />
@@ -266,6 +272,13 @@ function ShelfPanel() {
             <small>Van DH-1234 · Uttara</small>
           </div>
         </div>
+      </div>
+
+      <div className="hero-footer-strip">
+        <span>{mode === 'login' ? 'SELECTED ACCESS' : 'NEW OPERATOR'}</span>
+        <span className="hero-tier-badge">
+          {mode === 'login' ? `${selectedRole.label.toUpperCase()} · ${selectedRole.hint}` : 'SHOP ACCOUNT SETUP'}
+        </span>
       </div>
     </aside>
   );
@@ -360,12 +373,12 @@ export default function AuthPage() {
 
   return (
     <div className="auth-shell">
-      <ShelfPanel />
+      <ShelfPanel activeRole={loginAs} mode={mode} />
 
       <main className="auth-side">
         <div className="auth-card" ref={cardRef}>
           <div className="auth-mobile-brand">
-            <div className="brand-mark">SW</div>
+            <BrandMark />
             <strong>StockWise</strong>
           </div>
 

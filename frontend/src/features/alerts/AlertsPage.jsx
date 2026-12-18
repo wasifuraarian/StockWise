@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Card, EmptyState, PageHeader, Select, Skeleton, useFeedback } from '../../shared/components/ui';
+import { Badge, Button, EmptyState, PageHeader, Select, Skeleton, Stat, Card, useFeedback } from '../../shared/components/ui';
 import { api } from '../../services/client';
 
 const TYPE_LABELS = {
@@ -59,11 +59,11 @@ export default function AlertsPage({ onNavigate }) {
   return (
     <>
       <PageHeader title="Low Stock & Expiry Alerts" actions={<Button variant="secondary" onClick={() => load()}>Refresh</Button>} />
-      <div className="alert-summary-grid">
-        <Card><span className="stat-label">Active alerts</span><strong>{summary?.total ?? '—'}</strong></Card>
-        <Card><span className="stat-label">Unread</span><strong>{summary?.unread ?? '—'}</strong></Card>
-        <Card><span className="stat-label">Low / out of stock</span><strong>{(summary?.low_stock ?? 0) + (summary?.out_of_stock ?? 0)}</strong></Card>
-        <Card><span className="stat-label">Expiry warnings</span><strong>{(summary?.expiring ?? 0) + (summary?.expired ?? 0)}</strong></Card>
+      <div className="stat-grid">
+        <Stat label="Active alerts" value={summary?.total ?? '—'} />
+        <Stat label="Unread" tone={summary?.unread ? 'danger' : 'ok'} value={summary?.unread ?? '—'} />
+        <Stat label="Low / out of stock" tone={(summary?.low_stock ?? 0) + (summary?.out_of_stock ?? 0) ? 'warn' : ''} value={(summary?.low_stock ?? 0) + (summary?.out_of_stock ?? 0)} />
+        <Stat label="Expiry warnings" tone={(summary?.expiring ?? 0) + (summary?.expired ?? 0) ? 'warn' : ''} value={(summary?.expiring ?? 0) + (summary?.expired ?? 0)} />
       </div>
       <Card title="Alert inbox" actions={<Button variant="secondary" disabled={!summary?.unread} onClick={markAllRead}>Mark all read</Button>}>
         <div className="alert-filters">

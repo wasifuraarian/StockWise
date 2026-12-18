@@ -1,6 +1,6 @@
-
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -20,9 +20,14 @@ import SupplierProducts from './SupplierProducts';
 const PAYMENT_TERMS = ['Cash on Delivery', 'Net 7', 'Net 15', 'Net 30', 'Net 60'];
 
 const stars = (row) => {
-  if (!row.total_deliveries) return 'No ratings yet';
+  if (!row.total_deliveries) return <span className="muted">No ratings yet</span>;
   const filled = Math.round(Number(row.rating));
-  return `${'★'.repeat(filled)}${'☆'.repeat(5 - filled)} ${Number(row.rating).toFixed(1)}`;
+  return (
+    <span className="mono">
+      {'★'.repeat(filled)}
+      {'☆'.repeat(5 - filled)} {Number(row.rating).toFixed(1)}
+    </span>
+  );
 };
 
 const RESOURCES = {
@@ -70,14 +75,18 @@ const RESOURCES = {
     title: 'Suppliers',
     path: '/catalog/suppliers',
     columns: [
-      { key: 'code', label: 'Code', muted: true },
-      { key: 'name', label: 'Name' },
+      { key: 'code', label: 'Code', render: (row) => <span className="mono muted">{row.code || '—'}</span> },
+      { key: 'name', label: 'Name', render: (row) => <span className="cell-title">{row.name}</span> },
       { key: 'contact_person', label: 'Contact' },
-      { key: 'phone', label: 'Phone' },
+      { key: 'phone', label: 'Phone', render: (row) => <span className="mono">{row.phone || '—'}</span> },
       { key: 'payment_terms', label: 'Terms' },
       { key: 'rating', label: 'Rating', render: stars },
-      { key: 'product_count', label: 'Products', render: (row) => row.product_count ?? 0 },
-      { key: 'is_active', label: 'Status', render: (row) => (row.is_active ? 'Active' : 'Inactive') },
+      { key: 'product_count', label: 'Products', render: (row) => <span className="mono">{row.product_count ?? 0}</span> },
+      {
+        key: 'is_active',
+        label: 'Status',
+        render: (row) => <Badge tone={row.is_active ? 'ok' : 'neutral'}>{row.is_active ? 'Active' : 'Inactive'}</Badge>,
+      },
     ],
     fields: [
       { key: 'name', label: 'Supplier name', placeholder: 'Sweet Source Ltd.', required: true },
@@ -278,7 +287,10 @@ export default function CatalogPage() {
           </form>
         </Card>
 
-        <Card title={resource.title} actions={<SearchBox value={query} onChange={setQuery} />}>
+        <Card
+          title={`${resource.title}${!loading ? ` (${visible.length})` : ''}`}
+          actions={<SearchBox value={query} onChange={setQuery} />}
+        >
           {loading ? (
             <Skeleton rows={4} />
           ) : visible.length === 0 ? (

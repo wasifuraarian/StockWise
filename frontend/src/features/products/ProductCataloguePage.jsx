@@ -101,6 +101,7 @@ export default function ProductCataloguePage({ params }) {
   const [brands, setBrands] = useState([]);
   const [units, setUnits] = useState([]);
   const [expirySummary, setExpirySummary] = useState({ tracked: 0, expiring: 0, expired: 0 });
+  const [viewMode, setViewMode] = useState('table');
 
   const [filters, setFilters] = useState({
     search: params?.search || '',
@@ -318,12 +319,33 @@ export default function ProductCataloguePage({ params }) {
   };
 
   const setFilter = (patch) => setFilters({ ...filters, ...patch });
+  const sortedProducts = sorter.apply(products);
 
   return (
     <>
       <PageHeader
         title="Product Catalogue"
-        actions={canEdit && <Button onClick={openCreate}>+ New product</Button>}
+        actions={
+          <>
+            <div className="view-toggle" role="group" aria-label="View layout">
+              <button
+                type="button"
+                className={viewMode === 'table' ? 'is-active' : ''}
+                onClick={() => setViewMode('table')}
+              >
+                Ledger
+              </button>
+              <button
+                type="button"
+                className={viewMode === 'grid' ? 'is-active' : ''}
+                onClick={() => setViewMode('grid')}
+              >
+                Shelf cards
+              </button>
+            </div>
+            {canEdit && <Button onClick={openCreate}>+ New product</Button>}
+          </>
+        }
       />
 
       <div className="stat-grid">
@@ -413,6 +435,87 @@ export default function ProductCataloguePage({ params }) {
           <Skeleton rows={5} />
         ) : products.length === 0 ? (
           <EmptyState title={filters.removed ? 'No removed products' : 'No products match'} />
+        ) : viewMode === 'grid' ? (
+          <div className="shelf-grid">
+            {sortedProducts.map((product) => {
+              const margin =
+                Number(product.selling_price) > 0
+                  ? Math.round(((Number(product.selling_price) - Number(product.cost_price)) / Number(product.selling_price)) * 100)
+                  : null;
+              return (
+                <article key={product.id} className="shelf-card" onClick={() => openEdit(product)}>
+                  <div className="shelf-card-top">
+                    {product.photo ? (
+                      <img className="shelf-photo" src={product.photo} alt={product.name} />
+                    ) : (
+                      <span className="shelf-photo shelf-photo-empty" aria-hidden="true">
+                        {product.name.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <div className="cell-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {product.name}
+                      </div>
+                      <div className="cell-sub">{product.sku}</div>
+                    </div>
+                  </div>
+
+                  <div className="shelf-meta">
+                    {product.category_name && <span className="shelf-tag">{product.category_name}</span>}
+                    {product.brand_name && <span className="shelf-tag">{product.brand_name}</span>}
+                  </div>
+
+                  <div className="shelf-prices">
+                    <div>
+                      <small>Cost</small>
+                      <strong>{money(product.cost_price)}</strong>
+                    </div>
+                    <div>
+                      <small>Price</small>
+                      <strong>{money(product.selling_price)}</strong>
+                    </div>
+                    {margin !== null && <Badge tone={margin >= 15 ? 'ok' : 'neutral'}>{margin}%</Badge>}
+                  </div>
+
+                  <div className="shelf-stock-row">
+                    <span className="stock-value">
+                      {product.stock_quantity} {product.unit_symbol || ''}
+                    </span>
+                    <span className="meter" style={{ flex: 1 }}>
+                      <i
+                        className={product.is_out_of_stock ? 'danger' : product.is_low_stock ? 'warn' : 'ok'}
+                        style={{ width: `${Math.min(100, (product.stock_quantity / Math.max(1, product.reorder_level * 2)) * 100)}%` }}
+                      />
+                    </span>
+                    {product.is_out_of_stock ? (
+                      <Badge tone="danger">Out</Badge>
+                    ) : product.is_low_stock ? (
+                      <Badge tone="warn">Low</Badge>
+                    ) : (
+                      <Badge tone="ok">OK</Badge>
+                    )}
+                  </div>
+
+                  <div className="shelf-card-foot" onClick={(event) => event.stopPropagation()}>
+                    <ExpiryCell product={product} />
+                    {canEdit && (
+                      <div className="row-actions">
+                        {product.is_active ? (
+                          <Button variant="danger" onClick={() => deactivate(product)}>
+                            Remove
+                          </Button>
+                        ) : (
+                          <Button variant="ghost" onClick={() => restore(product)}>
+                            Restore
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         ) : (
           <div className="table-wrap">
             <table>
@@ -429,7 +532,7 @@ export default function ProductCataloguePage({ params }) {
                 </tr>
               </thead>
               <tbody>
-                {sorter.apply(products).map((product) => (
+                {sortedProducts.map((product) => (
                   <tr key={product.id} className="is-clickable" onClick={() => openEdit(product)}>
                     <td>
                       <div className="product-cell">
@@ -448,8 +551,8 @@ export default function ProductCataloguePage({ params }) {
                     </td>
                     <td>{product.category_name || '—'}</td>
                     <td>{product.brand_name || '—'}</td>
-                    <td className="align-right">{money(product.cost_price)}</td>
-                    <td className="align-right">{money(product.selling_price)}</td>
+                    <td className="align-right mono">{money(product.cost_price)}</td>
+                    <td className="align-right mono">{money(product.selling_price)}</td>
                     <td className="align-right">
                       <span className="stock-value">
                         {product.stock_quantity} {product.unit_symbol || ''}

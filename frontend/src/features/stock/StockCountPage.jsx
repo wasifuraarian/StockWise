@@ -286,13 +286,14 @@ export default function StockCountPage() {
                   {levels.map((level) => {
                     const value = entries[level.product_id] ?? '';
                     const diff = value === '' ? null : Number(value) - level.system_quantity;
+                    const rowClass = diff === null ? '' : diff === 0 ? 'row-match' : 'row-delta';
                     return (
-                      <tr key={level.product_id}>
+                      <tr key={level.product_id} className={rowClass}>
                         <td>
                           <div className="cell-title">{level.name}</div>
                           <div className="cell-sub">{level.sku}</div>
                         </td>
-                        <td className="align-right">
+                        <td className="align-right mono">
                           {level.system_quantity} {level.unit_symbol || ''}
                         </td>
                         <td className="align-right">
@@ -411,8 +412,8 @@ export default function StockCountPage() {
                         {count.reason && <div className="review-note">{count.reason}</div>}
                       </td>
                       <td>{count.location_name}</td>
-                      <td className="align-right">{count.system_quantity}</td>
-                      <td className="align-right">{count.counted_quantity}</td>
+                      <td className="align-right mono">{count.system_quantity}</td>
+                      <td className="align-right mono">{count.counted_quantity}</td>
                       <td className="align-right">
                         <Badge tone={count.difference === 0 ? 'neutral' : count.difference > 0 ? 'ok' : 'warn'}>
                           {count.difference > 0 ? '+' : ''}

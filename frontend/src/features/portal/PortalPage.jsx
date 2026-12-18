@@ -1,4 +1,4 @@
-import { Card, PageHeader } from '../../shared/components/ui';
+import { Badge, Card, PageHeader } from '../../shared/components/ui';
 import { ROLE_LABELS } from '../../shared/permissions';
 import { useAuth } from '../auth/AuthProvider';
 
@@ -27,30 +27,43 @@ export default function PortalPage() {
   const { user } = useAuth();
   const role = (user?.role || '').toUpperCase();
   const portal = PORTALS[role];
+  const roleTitle = ROLE_LABELS[role] || 'Partner';
 
   return (
     <>
-      <PageHeader title={`${ROLE_LABELS[role] || 'Partner'} portal`} />
-      <Card>
-        <div style={{ padding: 20 }}>
-          <p style={{ marginTop: 0 }}>
-            Welcome, <strong>{user?.full_name}</strong>.
-          </p>
-          {portal ? (
-            <>
-              <p>{portal.intro}</p>
-              <p className="muted">Planned for this account:</p>
-              <ul>
-                {portal.items.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p>This account has no portal yet.</p>
-          )}
+      <PageHeader title={`${roleTitle} portal`} />
+      <div className="portal-grid">
+        <div className="portal-badge-card">
+          <div>
+            <span className="pulse-eyebrow">Partner Pass</span>
+            <h2 style={{ marginTop: 8, fontSize: 22, color: '#fcfbf8' }}>
+              Welcome, {user?.full_name}
+            </h2>
+            <p style={{ marginTop: 8, color: '#b4b9b2', fontSize: 14, lineHeight: 1.55 }}>
+              {portal ? portal.intro : 'This account has no portal yet.'}
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <span className="mono" style={{ fontSize: 12, color: '#9ba09a' }}>{user?.email}</span>
+            <Badge tone="info">{roleTitle}</Badge>
+          </div>
         </div>
-      </Card>
+
+        <Card title="Planned for this account">
+          {portal ? (
+            <ul className="portal-list">
+              {portal.items.map((item, index) => (
+                <li key={item}>
+                  <span className="portal-num">{String(index + 1).padStart(2, '0')}</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No partner capabilities configured for this role.</p>
+          )}
+        </Card>
+      </div>
     </>
   );
 }

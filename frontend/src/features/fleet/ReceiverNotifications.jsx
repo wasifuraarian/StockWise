@@ -24,7 +24,7 @@ export default function ReceiverNotifications({ locations, notifications, onChan
       title="Receiver notifications"
       actions={
         <Button
-          variant="ghost"
+          variant="secondary"
           disabled={!unread}
           onClick={() => run(() => api.patch(`/fleet/shipments/notifications/read-all${locationId ? `?location_id=${locationId}` : ''}`))}
         >
@@ -32,40 +32,41 @@ export default function ReceiverNotifications({ locations, notifications, onChan
         </Button>
       }
     >
-      <Select value={locationId} onChange={(event) => setLocationId(event.target.value)}>
-        <option value="">All receiving locations</option>
-        {locations.map((location) => (
-          <option key={location.id} value={location.id}>{location.name}</option>
-        ))}
-      </Select>
+      <div className="toolbar">
+        <Select value={locationId} onChange={(event) => setLocationId(event.target.value)} style={{ maxWidth: 280 }}>
+          <option value="">All receiving locations</option>
+          {locations.map((location) => (
+            <option key={location.id} value={location.id}>{location.name}</option>
+          ))}
+        </Select>
+      </div>
 
       {shown.length === 0 ? (
         <EmptyState title="No notifications" />
       ) : (
-        <div className="table-wrap">
-          <table className="table">
-            <tbody>
-              {shown.map((item) => (
-                <tr key={item.id} style={{ fontWeight: item.is_read ? 400 : 600 }}>
-                  <td>
-                    {item.message}
-                    <div className="cell-sub">
-                      To {item.location_name} · {new Date(item.created_at).toLocaleString()}
-                    </div>
-                  </td>
-                  <td className="align-right">
-                    {item.is_read ? (
-                      <Badge tone="neutral">Read</Badge>
-                    ) : (
-                      <Button variant="ghost" onClick={() => run(() => api.patch(`/fleet/shipments/notifications/${item.id}/read`))}>
-                        Mark read
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="alert-list">
+          {shown.map((item) => (
+            <article key={item.id} className={`alert-item ${item.is_read ? 'is-read' : 'is-unread'}`}>
+              <div className="alert-item-main">
+                <div className="alert-item-heading">
+                  <strong style={{ fontWeight: item.is_read ? 500 : 700 }}>{item.message}</strong>
+                  {!item.is_read && <Badge tone="info">New</Badge>}
+                </div>
+                <small>
+                  To {item.location_name} · {new Date(item.created_at).toLocaleString()}
+                </small>
+              </div>
+              <div className="alert-item-actions">
+                {item.is_read ? (
+                  <Badge tone="neutral">Read</Badge>
+                ) : (
+                  <Button variant="secondary" onClick={() => run(() => api.patch(`/fleet/shipments/notifications/${item.id}/read`))}>
+                    Mark read
+                  </Button>
+                )}
+              </div>
+            </article>
+          ))}
         </div>
       )}
     </Card>

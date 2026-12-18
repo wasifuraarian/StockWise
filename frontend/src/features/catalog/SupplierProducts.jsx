@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -7,6 +8,7 @@ import {
   Input,
   Select,
   Skeleton,
+  money,
   useConfirm,
   useFeedback,
 } from '../../shared/components/ui';
@@ -97,16 +99,19 @@ export default function SupplierProducts({ supplierId, onChanged }) {
       ) : (
         <>
           {supplier && (
-            <p className="muted">
-              {supplier.code} · {supplier.payment_terms} · Deliveries:{' '}
-              {supplier.total_deliveries} ({supplier.on_time_deliveries} on time) · Rating:{' '}
-              {supplier.total_deliveries
-                ? `${Number(supplier.rating).toFixed(1)} / 5`
-                : 'No ratings yet'}
-            </p>
+            <div className="supplier-meta-strip">
+              <Badge tone="neutral">{supplier.code}</Badge>
+              <Badge tone="info">{supplier.payment_terms}</Badge>
+              <Badge tone="neutral">
+                Deliveries: {supplier.total_deliveries} ({supplier.on_time_deliveries} on time)
+              </Badge>
+              <Badge tone={supplier.total_deliveries ? 'ok' : 'neutral'}>
+                Rating: {supplier.total_deliveries ? `${Number(supplier.rating).toFixed(1)} / 5` : 'No ratings yet'}
+              </Badge>
+            </div>
           )}
 
-          <form onSubmit={add} className="form-stack">
+          <form onSubmit={add} className="supplier-link-grid">
             <Field label="Product">
               <Select
                 value={form.product_id}
@@ -140,11 +145,9 @@ export default function SupplierProducts({ supplierId, onChanged }) {
                 onChange={(e) => setForm({ ...form, lead_time_days: e.target.value })}
               />
             </Field>
-            <div className="form-actions">
-              <Button type="submit" disabled={saving || !form.product_id}>
-                {saving ? 'Adding…' : 'Add product'}
-              </Button>
-            </div>
+            <Button type="submit" disabled={saving || !form.product_id}>
+              {saving ? 'Adding…' : 'Add product'}
+            </Button>
           </form>
 
           {(supplier?.products ?? []).length === 0 ? (
@@ -164,10 +167,10 @@ export default function SupplierProducts({ supplierId, onChanged }) {
                 <tbody>
                   {supplier.products.map((item) => (
                     <tr key={item.id}>
-                      <td className="muted">{item.product_code || '—'}</td>
-                      <td>{item.product_name}</td>
-                      <td>{item.supplier_price ?? '—'}</td>
-                      <td>{item.lead_time_days != null ? `${item.lead_time_days} d` : '—'}</td>
+                      <td className="mono muted">{item.product_code || '—'}</td>
+                      <td className="cell-title">{item.product_name}</td>
+                      <td className="mono">{item.supplier_price != null ? money(item.supplier_price) : '—'}</td>
+                      <td className="mono">{item.lead_time_days != null ? `${item.lead_time_days} d` : '—'}</td>
                       <td className="align-right">
                         <Button variant="danger" onClick={() => remove(item)}>
                           Remove

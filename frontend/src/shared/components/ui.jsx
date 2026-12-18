@@ -1,5 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
+/* ------------------------------------------------------------ brand */
+export function BrandMark({ size = 38 }) {
+  return (
+    <div className="brand-mark" style={size !== 38 ? { width: size, height: size, flexBasis: size } : undefined} aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none">
+        <path d="M12 3L20 7.5V16.5L12 21L4 16.5V7.5L12 3Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
+        <path d="M4 7.5L12 12L20 7.5M12 12V21" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M8.5 5.2L16.5 9.7" stroke="#FFE1D4" strokeWidth="1.7" strokeLinecap="round" />
+      </svg>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------ layout */
 export function PageHeader({ title, actions }) {
   return (
@@ -61,6 +74,10 @@ export function Textarea({ className = '', ...props }) {
 export function SearchBox({ value, onChange }) {
   return (
     <div className="search">
+      <svg className="search-ico" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" />
+        <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+      </svg>
       <Input value={value} placeholder="Search" onChange={(event) => onChange(event.target.value)} />
       {value && (
         <button type="button" className="search-clear" aria-label="Clear search" onClick={() => onChange('')}>
@@ -124,10 +141,11 @@ export function Count({ value }) {
 
 export function Stat({ label, value, tone, onClick, active }) {
   const Tag = onClick ? 'button' : 'div';
+  const toneClass = tone ? `tone-${tone}` : '';
   return (
     <Tag
       type={onClick ? 'button' : undefined}
-      className={`stat ${onClick ? 'is-link' : ''} ${active ? 'is-active' : ''}`.trim()}
+      className={`stat ${toneClass} ${onClick ? 'is-link' : ''} ${active ? 'is-active' : ''}`.trim()}
       onClick={onClick}
     >
       <span className="stat-label">{label}</span>
@@ -175,10 +193,11 @@ export function Th({ sorter, k, className = '', children }) {
 }
 
 /* ------------------------------------------------------------ feedback */
-export function EmptyState({ title }) {
+export function EmptyState({ title, description }) {
   return (
     <div className="empty">
       <strong>{title}</strong>
+      {description && <span>{description}</span>}
     </div>
   );
 }

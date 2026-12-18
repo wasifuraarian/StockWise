@@ -10,6 +10,7 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  Stat,
   Textarea,
   formatDate,
   Chips,
@@ -204,6 +205,19 @@ export default function RestockOrdersPage({ params }) {
         actions={<Button onClick={() => setCreating(true)}>+ New restock order</Button>}
       />
 
+      <div className="stat-grid">
+        {FLOW.map((status) => (
+          <Stat
+            key={status}
+            label={status.charAt(0) + status.slice(1).toLowerCase()}
+            tone={STATUS_TONE[status] === 'ok' ? 'ok' : STATUS_TONE[status] === 'warn' ? 'warn' : ''}
+            value={orders.filter((order) => order.status === status).length}
+            active={statusFilter === status}
+            onClick={() => setStatusFilter(statusFilter === status ? '' : status)}
+          />
+        ))}
+      </div>
+
       <Card>
         <div className="toolbar">
           <Chips
@@ -246,8 +260,8 @@ export default function RestockOrdersPage({ params }) {
                     <td className="mono">{order.order_number}</td>
                     <td>{order.shop_name}</td>
                     <td>{order.requested_by}</td>
-                    <td className="align-right">{order.items.length}</td>
-                    <td className="align-right">{order.total_quantity}</td>
+                    <td className="align-right mono">{order.items.length}</td>
+                    <td className="align-right mono">{order.total_quantity}</td>
                     <td>
                       <Badge tone={STATUS_TONE[order.status] || 'neutral'}>{order.status}</Badge>
                     </td>
@@ -279,7 +293,7 @@ export default function RestockOrdersPage({ params }) {
         >
           <div className="detail-head">
             <Badge tone={STATUS_TONE[detail.status] || 'neutral'}>{detail.status}</Badge>
-            <span className="muted">{detail.total_quantity} units</span>
+            <span className="muted mono">{detail.total_quantity} units</span>
           </div>
 
           {detail.status !== 'CANCELLED' && (
@@ -315,7 +329,7 @@ export default function RestockOrdersPage({ params }) {
                       <div className="cell-title">{item.product_name}</div>
                       <div className="cell-sub">{item.sku}</div>
                     </td>
-                    <td className="align-right">{item.quantity}</td>
+                    <td className="align-right mono">{item.quantity}</td>
                     <td className="muted">{item.note || '—'}</td>
                     {EDITABLE.includes(detail.status) && (
                       <td className="align-right">
@@ -380,7 +394,6 @@ export default function RestockOrdersPage({ params }) {
               <Input
                 required
                 value={form.shop_name}
-               
                 onChange={(event) => setForm({ ...form, shop_name: event.target.value })}
               />
             </Field>
@@ -388,7 +401,6 @@ export default function RestockOrdersPage({ params }) {
               <Input
                 required
                 value={form.requested_by}
-               
                 onChange={(event) => setForm({ ...form, requested_by: event.target.value })}
               />
             </Field>
@@ -396,7 +408,6 @@ export default function RestockOrdersPage({ params }) {
               <Textarea
                 rows={2}
                 value={form.notes}
-               
                 onChange={(event) => setForm({ ...form, notes: event.target.value })}
               />
             </Field>
