@@ -21,8 +21,8 @@ export const canApproveCount = (user) => roleOf(user) === 'OWNER';
 const PAGES_BY_ROLE = {
   OWNER: null, // everything
   WAREHOUSE_MANAGER: null,
-  SHOP_MANAGER: ['overview', 'products', 'stock', 'restock'],
-  CASHIER: ['overview', 'products'],
+  SHOP_MANAGER: ['overview', 'products', 'stock', 'restock', 'alerts'],
+  CASHIER: ['overview', 'products', 'alerts'],
   SUPPLIER: ['portal'],
   DRIVER: ['portal'],
 };
