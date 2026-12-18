@@ -1,6 +1,7 @@
-"""Category, Brand & Unit routes.
+"""Category, Brand, Unit & Supplier routes.
 
-MVC role: Router. Owned by Tadline Kabir - "Category, Brand & Unit Management".
+MVC role: Router. Owned by Tadline Kabir - "Category, Brand & Unit Management"
+and "Supplier Management".
 """
 
 from fastapi import APIRouter, Depends, status
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.controllers.brand_controller import BrandController
 from app.controllers.category_controller import CategoryController
+from app.controllers.supplier_controller import SupplierController
 from app.controllers.unit_controller import UnitController
 from app.database.session import get_db
 from app.schemas.catalog import (
@@ -17,6 +19,12 @@ from app.schemas.catalog import (
     CategoryCreate,
     CategoryOut,
     CategoryUpdate,
+    SupplierCreate,
+    SupplierDeliveryIn,
+    SupplierDetailOut,
+    SupplierOut,
+    SupplierProductIn,
+    SupplierUpdate,
     UnitCreate,
     UnitOut,
     UnitUpdate,
@@ -99,3 +107,67 @@ def update_unit(unit_id: int, payload: UnitUpdate, db: Session = Depends(get_db)
 @router.delete("/units/{unit_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_unit(unit_id: int, db: Session = Depends(get_db)):
     UnitController(db).destroy(unit_id)
+
+
+# --------------------------------------------------------------------------- #
+# Suppliers (Feature 14)
+# --------------------------------------------------------------------------- #
+@router.get("/suppliers", response_model=list[SupplierOut])
+def list_suppliers(
+    search: str | None = None,
+    active: bool | None = None,
+    db: Session = Depends(get_db),
+):
+    return SupplierController(db).index(search, active)
+
+
+@router.post(
+    "/suppliers", response_model=SupplierOut, status_code=status.HTTP_201_CREATED
+)
+def create_supplier(payload: SupplierCreate, db: Session = Depends(get_db)):
+    return SupplierController(db).store(payload)
+
+
+@router.get("/suppliers/{supplier_id}", response_model=SupplierDetailOut)
+def show_supplier(supplier_id: int, db: Session = Depends(get_db)):
+    return SupplierController(db).show(supplier_id)
+
+
+@router.patch("/suppliers/{supplier_id}", response_model=SupplierOut)
+def update_supplier(
+    supplier_id: int, payload: SupplierUpdate, db: Session = Depends(get_db)
+):
+    return SupplierController(db).update(supplier_id, payload)
+
+
+@router.delete("/suppliers/{supplier_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_supplier(supplier_id: int, db: Session = Depends(get_db)):
+    SupplierController(db).destroy(supplier_id)
+
+
+@router.post(
+    "/suppliers/{supplier_id}/products",
+    response_model=SupplierDetailOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_supplier_product(
+    supplier_id: int, payload: SupplierProductIn, db: Session = Depends(get_db)
+):
+    return SupplierController(db).add_product(supplier_id, payload)
+
+
+@router.delete(
+    "/suppliers/{supplier_id}/products/{product_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_supplier_product(
+    supplier_id: int, product_id: int, db: Session = Depends(get_db)
+):
+    SupplierController(db).remove_product(supplier_id, product_id)
+
+
+@router.post("/suppliers/{supplier_id}/deliveries", response_model=SupplierOut)
+def record_supplier_delivery(
+    supplier_id: int, payload: SupplierDeliveryIn, db: Session = Depends(get_db)
+):
+    return SupplierController(db).record_delivery(supplier_id, payload)
