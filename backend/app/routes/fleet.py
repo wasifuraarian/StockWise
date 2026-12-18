@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.controllers.driver_controller import DriverController
 from app.controllers.vehicle_controller import VehicleController
 from app.database.session import get_db
+from app.routes import shipments
 from app.schemas.fleet import (
     AssignDriver,
     DriverCreate,
@@ -87,3 +88,7 @@ def update_driver(
 @router.delete("/drivers/{driver_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_driver(driver_id: int, db: Session = Depends(get_db)):
     DriverController(db).destroy(driver_id)
+
+
+# Shipment Tracking & Delivery Planning (served under /api/fleet/shipments).
+router.include_router(shipments.router)
