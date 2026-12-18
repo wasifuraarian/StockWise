@@ -56,6 +56,7 @@ class DriverCreate(InputModel):
     license_number: str = Field(min_length=1, max_length=40)
     license_expiry: date | None = None
     status: DriverStatus = "ACTIVE"
+    user_id: int | None = None
 
 
 class DriverUpdate(InputModel):
@@ -64,6 +65,7 @@ class DriverUpdate(InputModel):
     license_number: str | None = Field(default=None, min_length=1, max_length=40)
     license_expiry: date | None = None
     status: DriverStatus | None = None
+    user_id: int | None = None
     required_fields = field_validator("full_name", "phone", "license_number", "status")(
         _not_null
     )
@@ -76,4 +78,11 @@ class DriverOut(OutputModel):
     license_number: str
     license_expiry: date | None = None
     status: str
+    user_id: int | None = None
     created_at: datetime | None = None
+
+
+class DriverAccountOut(OutputModel):
+    id: int
+    full_name: str
+    email: str

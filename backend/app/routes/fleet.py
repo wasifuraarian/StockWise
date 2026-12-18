@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.controllers.driver_controller import DriverController
 from app.controllers.vehicle_controller import VehicleController
+from app.core.permissions import OWNER, WAREHOUSE_MANAGER, require_roles
 from app.database.session import get_db
 from app.routes import shipments
 from app.schemas.fleet import (
@@ -62,6 +63,14 @@ def delete_vehicle(vehicle_id: int, db: Session = Depends(get_db)):
 # --------------------------------------------------------------------------- #
 # Drivers
 # --------------------------------------------------------------------------- #
+@router.get("/driver-accounts")
+def list_driver_accounts(
+    db: Session = Depends(get_db),
+    _=Depends(require_roles(OWNER, WAREHOUSE_MANAGER, action="see driver accounts")),
+):
+    return DriverController(db).accounts()
+
+
 @router.get("/drivers", response_model=list[DriverOut])
 def list_drivers(
     search: str | None = None,

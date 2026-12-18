@@ -1,16 +1,18 @@
 """Shipment models - owned by Mehedi Hasan Somoy.
 
-MVC role: Model. Columns and queries for shipments and their status timeline.
+MVC role: Model. Columns and queries for shipments, their status timeline and
+the notifications sent to the receiving location.
 """
 
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, func, select
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.database.base import Base
 from app.models.base import Model, TimestampMixin
 from app.models.fleet import Driver, Vehicle
+from app.models.location import Location
 
 # Order matters: a shipment moves one step at a time, left to right.
 SHIPMENT_STATUSES = ("PACKED", "DISPATCHED", "IN_TRANSIT", "DELIVERED")
@@ -21,19 +23,46 @@ class Shipment(Base, Model, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     shipment_number: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
-    origin: Mapped[str] = mapped_column(String(100), nullable=False)
-    destination: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Warehouse -> shop uses origin_location_id. Supplier -> warehouse uses origin_supplier
+    # (free text until the Supplier module exists). Exactly one of the two is set.
+    origin_location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))
+    origin_supplier: Mapped[str | None] = mapped_column(String(100))
+    destination_location_id: Mapped[int] = mapped_column(
+        ForeignKey("locations.id"), nullable=False
+    )
     weight_kg: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="PACKED")
     vehicle_id: Mapped[int | None] = mapped_column(ForeignKey("vehicles.id"))
     driver_id: Mapped[int | None] = mapped_column(ForeignKey("drivers.id"))
     delivery_date: Mapped[date | None] = mapped_column(Date)
 
+    origin_location: Mapped[Location | None] = relationship(
+        foreign_keys=[origin_location_id], lazy="joined"
+    )
+    destination_location: Mapped[Location] = relationship(
+        foreign_keys=[destination_location_id], lazy="joined"
+    )
     vehicle: Mapped[Vehicle | None] = relationship(lazy="joined")
     driver: Mapped[Driver | None] = relationship(lazy="joined")
     events: Mapped[list["ShipmentEvent"]] = relationship(
         cascade="all, delete-orphan", lazy="selectin", order_by="ShipmentEvent.id"
     )
+    notifications: Mapped[list["ShipmentNotification"]] = relationship(
+        back_populates="shipment", cascade="all, delete-orphan", lazy="select"
+    )
+
+    @property
+    def origin(self) -> str:
+        return self.origin_location.name if self.origin_location else (self.origin_supplier or "")
+
+    @property
+    def destination(self) -> str:
+        return self.destination_location.name
+
+    @property
+    def origin_key(self) -> tuple:
+        """Two shipments share a trip only when they start from the same place."""
+        return (self.origin_location_id, (self.origin_supplier or "").lower())
 
     @property
     def plate_number(self) -> str | None:
@@ -55,6 +84,12 @@ class Shipment(Base, Model, TimestampMixin):
         return list(db.scalars(statement).all())
 
     @classmethod
+    def for_driver(cls, db: Session, driver_id: int, day: date) -> list["Shipment"]:
+        """SELECT one driver's shipments for one date (the daily schedule)."""
+        statement = select(cls).where(cls.driver_id == driver_id, cls.delivery_date == day)
+        return list(db.scalars(statement.order_by(cls.id)).all())
+
+    @classmethod
     def on_road(cls, db: Session, vehicle_id: int) -> int:
         """SELECT COUNT of this vehicle's dispatched, undelivered shipments."""
         return cls.count_where(
@@ -69,3 +104,43 @@ class ShipmentEvent(Base):
     shipment_id: Mapped[int] = mapped_column(ForeignKey("shipments.id", ondelete="CASCADE"))
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ShipmentNotification(Base, Model):
+    """A message for the location that is receiving a shipment."""
+
+    __tablename__ = "shipment_notifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shipment_id: Mapped[int] = mapped_column(
+        ForeignKey("shipments.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"), nullable=False, index=True)
+    message: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    shipment: Mapped[Shipment] = relationship(back_populates="notifications", lazy="joined")
+    location: Mapped[Location] = relationship(lazy="joined")
+
+    @property
+    def shipment_number(self) -> str:
+        return self.shipment.shipment_number
+
+    @property
+    def location_name(self) -> str:
+        return self.location.name
+
+    @classmethod
+    def listing(cls, db: Session, *, limit: int = 100) -> list["ShipmentNotification"]:
+        """SELECT the newest notifications first."""
+        statement = select(cls).order_by(cls.id.desc()).limit(limit)
+        return list(db.scalars(statement).unique().all())
+
+    @classmethod
+    def unread(cls, db: Session, location_id: int | None = None) -> list["ShipmentNotification"]:
+        """SELECT unread notifications, optionally for one receiving location."""
+        statement = select(cls).where(cls.is_read.is_(False))
+        if location_id is not None:
+            statement = statement.where(cls.location_id == location_id)
+        return list(db.scalars(statement).unique().all())

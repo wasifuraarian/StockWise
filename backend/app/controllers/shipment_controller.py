@@ -1,6 +1,7 @@
 """Shipment controller - Mehedi Hasan Somoy.
 
-MVC role: Controller. Business rules for Shipment Tracking and Delivery Planning.
+MVC role: Controller. Business rules for Shipment Tracking, Delivery Planning,
+the drivers' daily schedule and receiver notifications.
 """
 
 from datetime import date
@@ -8,25 +9,97 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
-from app.models.fleet import Vehicle
-from app.models.shipment import SHIPMENT_STATUSES, Shipment, ShipmentEvent
+from app.core.permissions import DRIVER, ForbiddenError
+from app.models.fleet import Driver, Vehicle
+from app.models.location import SHOP, WAREHOUSE, Location
+from app.models.shipment import (
+    SHIPMENT_STATUSES,
+    Shipment,
+    ShipmentEvent,
+    ShipmentNotification,
+)
+from app.models.user import User
 from app.schemas.shipment import ShipmentCreate, ShipmentPlan
-from app.views.shipment_view import render_shipment, render_shipments
+from app.views.shipment_view import (
+    render_locations,
+    render_notifications,
+    render_shipment,
+    render_shipments,
+)
 
 
 class ShipmentController:
     def __init__(self, db: Session) -> None:
         self.db = db
 
+    # ------------------------------------------------------------------ #
+    # Shipment Tracking
+    # ------------------------------------------------------------------ #
+    def locations(self) -> list[dict]:
+        """GET /api/fleet/shipments/locations - warehouses and shops to pick from."""
+        return render_locations(Location.ensure_defaults(self.db))
+
     def index(self) -> list[dict]:
         return render_shipments(Shipment.all(self.db))
 
     def store(self, payload: ShipmentCreate) -> dict:
+        """Create a packed shipment. Only supplier -> warehouse and warehouse -> shop exist."""
+        destination = self._location(payload.destination_location_id)
+        if payload.origin_location_id is not None:
+            origin = self._location(payload.origin_location_id)
+            if origin.kind != WAREHOUSE or destination.kind != SHOP:
+                raise ValidationError("A warehouse shipment must go from a warehouse to a shop")
+            origin_name = origin.name
+        else:
+            if destination.kind != WAREHOUSE:
+                raise ValidationError("A supplier shipment must be delivered to a warehouse")
+            origin_name = payload.origin_supplier
+
         number = Shipment.next_number(self.db, Shipment.shipment_number, "SHP")
         shipment = Shipment(shipment_number=number, **payload.model_dump())
         shipment.events.append(ShipmentEvent(status="PACKED"))
+        self._notify(
+            shipment,
+            f"{number} packed at {origin_name} for {destination.name} ({shipment.weight_kg} kg)",
+        )
         return render_shipment(shipment.save(self.db))
 
+    def advance(self, shipment_id: int, user: User) -> dict:
+        """Move a shipment to the next step of its timeline and tell the receiver."""
+        shipment = self._shipment(shipment_id)
+        self._ensure_allowed(shipment, user)
+        if shipment.status == "DELIVERED":
+            raise ConflictError("Shipment is already delivered")
+        if shipment.vehicle is None:
+            raise ConflictError("Plan a vehicle before dispatching")
+
+        target = SHIPMENT_STATUSES[SHIPMENT_STATUSES.index(shipment.status) + 1]
+        if target == "DISPATCHED" and shipment.delivery_date > date.today():
+            raise ConflictError(f"This delivery is planned for {shipment.delivery_date}")
+
+        shipment.events.append(ShipmentEvent(status=target))
+        self._notify(
+            shipment,
+            f"{shipment.shipment_number} is now {target.replace('_', ' ').lower()}: "
+            f"{shipment.origin} -> {shipment.destination}",
+        )
+        shipment.update(self.db, {"status": target})
+
+        # Keep the fleet status in step with what is on the road.
+        if shipment.vehicle.status != "MAINTENANCE":
+            busy = Shipment.on_road(self.db, shipment.vehicle_id)
+            shipment.vehicle.update(self.db, {"status": "IN_TRANSIT" if busy else "AVAILABLE"})
+        return render_shipment(shipment)
+
+    def destroy(self, shipment_id: int) -> None:
+        shipment = self._shipment(shipment_id)
+        if shipment.status != "PACKED":
+            raise ConflictError("Only a packed shipment can be deleted")
+        shipment.delete(self.db)
+
+    # ------------------------------------------------------------------ #
+    # Delivery Planning
+    # ------------------------------------------------------------------ #
     def plan(self, shipment_id: int, payload: ShipmentPlan) -> dict:
         """Book a vehicle and its driver for a date."""
         shipment = self._shipment(shipment_id)
@@ -54,8 +127,7 @@ class ShipmentController:
                 load += other.weight_kg
             # One vehicle + driver makes one trip per day, from one origin.
             if same_vehicle and (
-                other.driver_id != driver.id
-                or other.origin.lower() != shipment.origin.lower()
+                other.driver_id != driver.id or other.origin_key != shipment.origin_key
             ):
                 raise ConflictError(f"Vehicle is already booked ({other.shipment_number})")
             if not same_vehicle and other.driver_id == driver.id:
@@ -66,31 +138,64 @@ class ShipmentController:
         data = {"vehicle_id": vehicle.id, "driver_id": driver.id, "delivery_date": day}
         return render_shipment(shipment.update(self.db, data))
 
-    def advance(self, shipment_id: int) -> dict:
-        """Move a shipment to the next step of its timeline."""
-        shipment = self._shipment(shipment_id)
-        if shipment.status == "DELIVERED":
-            raise ConflictError("Shipment is already delivered")
-        if shipment.vehicle is None:
-            raise ConflictError("Plan a vehicle before dispatching")
+    def schedule(self, driver_id: int, day: date | None) -> list[dict]:
+        """A driver's shipments for one date (a manager looks up any driver)."""
+        if Driver.find(self.db, driver_id) is None:
+            raise NotFoundError(f"Driver #{driver_id} was not found")
+        return render_shipments(Shipment.for_driver(self.db, driver_id, day or date.today()))
 
-        target = SHIPMENT_STATUSES[SHIPMENT_STATUSES.index(shipment.status) + 1]
-        shipment.events.append(ShipmentEvent(status=target))
-        shipment.update(self.db, {"status": target})
+    def my_schedule(self, user: User, day: date | None) -> list[dict]:
+        """The signed-in driver's own shipments for one date."""
+        driver = Driver.for_user(self.db, user.id)
+        if driver is None:
+            raise NotFoundError("No driver profile is linked to your account. Ask a manager.")
+        return self.schedule(driver.id, day)
 
-        # Keep the fleet status in step with what is on the road.
-        busy = Shipment.on_road(self.db, shipment.vehicle_id)
-        shipment.vehicle.update(self.db, {"status": "IN_TRANSIT" if busy else "AVAILABLE"})
-        return render_shipment(shipment)
+    # ------------------------------------------------------------------ #
+    # Receiver notifications
+    # ------------------------------------------------------------------ #
+    def notifications(self) -> list[dict]:
+        return render_notifications(ShipmentNotification.listing(self.db))
 
-    def destroy(self, shipment_id: int) -> None:
-        shipment = self._shipment(shipment_id)
-        if shipment.status != "PACKED":
-            raise ConflictError("Only a packed shipment can be deleted")
-        shipment.delete(self.db)
+    def mark_read(self, notification_id: int) -> dict:
+        item = ShipmentNotification.find(self.db, notification_id)
+        if item is None:
+            raise NotFoundError(f"Notification #{notification_id} was not found")
+        item.update(self.db, {"is_read": True})
+        return render_notifications([item])[0]
 
+    def mark_all_read(self, location_id: int | None) -> dict:
+        items = ShipmentNotification.unread(self.db, location_id)
+        for item in items:
+            item.is_read = True
+        self.db.commit()
+        return {"marked": len(items)}
+
+    # ------------------------------------------------------------------ #
+    # Helpers
+    # ------------------------------------------------------------------ #
     def _shipment(self, shipment_id: int) -> Shipment:
         shipment = Shipment.find(self.db, shipment_id)
         if shipment is None:
             raise NotFoundError(f"Shipment #{shipment_id} was not found")
         return shipment
+
+    def _location(self, location_id: int) -> Location:
+        Location.ensure_defaults(self.db)
+        location = Location.find(self.db, location_id)
+        if location is None or not location.is_active:
+            raise NotFoundError(f"Location #{location_id} was not found")
+        return location
+
+    def _ensure_allowed(self, shipment: Shipment, user: User) -> None:
+        """A driver may only update the shipments planned for them."""
+        if (user.role or "").upper() != DRIVER:
+            return
+        driver = Driver.for_user(self.db, user.id)
+        if driver is None or driver.id != shipment.driver_id:
+            raise ForbiddenError("This shipment is not assigned to you.")
+
+    def _notify(self, shipment: Shipment, message: str) -> None:
+        shipment.notifications.append(
+            ShipmentNotification(location_id=shipment.destination_location_id, message=message)
+        )

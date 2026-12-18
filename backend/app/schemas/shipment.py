@@ -2,15 +2,23 @@
 
 from datetime import date, datetime
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.schemas._common import InputModel, OutputModel
 
 
 class ShipmentCreate(InputModel):
-    origin: str = Field(min_length=1, max_length=100)
-    destination: str = Field(min_length=1, max_length=100)
+    origin_location_id: int | None = None  # a warehouse
+    origin_supplier: str | None = Field(default=None, max_length=100)  # or a supplier name
+    destination_location_id: int
     weight_kg: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _one_origin(self):
+        self.origin_supplier = self.origin_supplier or None
+        if (self.origin_location_id is None) == (self.origin_supplier is None):
+            raise ValueError("choose either a warehouse or a supplier as the origin")
+        return self
 
 
 class ShipmentPlan(InputModel):
@@ -28,10 +36,30 @@ class ShipmentOut(OutputModel):
     shipment_number: str
     origin: str
     destination: str
+    origin_location_id: int | None
+    destination_location_id: int
     weight_kg: int
     status: str
     vehicle_id: int | None
     plate_number: str | None
+    driver_id: int | None
     driver_name: str | None
     delivery_date: date | None
     events: list[EventOut]
+
+
+class NotificationOut(OutputModel):
+    id: int
+    shipment_id: int
+    shipment_number: str
+    location_id: int
+    location_name: str
+    message: str
+    is_read: bool
+    created_at: datetime
+
+
+class LocationBrief(OutputModel):
+    id: int
+    name: str
+    kind: str

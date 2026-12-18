@@ -1,20 +1,31 @@
 // Shipment Tracking & Delivery Planning - Mehedi Hasan Somoy (MVC: View)
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Card, EmptyState, Field, Input, Select, formatDate, useFeedback } from '../../shared/components/ui';
+import { Badge, Button, Card, Chips, EmptyState, Field, Input, Select, formatDate, useFeedback } from '../../shared/components/ui';
 import { api } from '../../services/client';
+import DriverSchedule from './DriverSchedule';
+import ReceiverNotifications from './ReceiverNotifications';
 
-const blank = { origin: '', destination: '', weight_kg: '' };
+const blank = { source: 'WAREHOUSE', origin_location_id: '', origin_supplier: '', destination_location_id: '', weight_kg: '' };
 
-export default function ShipmentsPanel({ vehicles, onChanged }) {
+export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
+  const [tab, setTab] = useState('shipments');
   const [shipments, setShipments] = useState([]);
+  const [locations, setLocations] = useState([]);
+  const [notifications, setNotifications] = useState([]);
   const [form, setForm] = useState(blank);
   const [plans, setPlans] = useState({});
-  const [day, setDay] = useState('');
   const { setError, setNotice } = useFeedback();
 
   const load = useCallback(async () => {
     try {
-      setShipments(await api.get('/fleet/shipments'));
+      const [shipmentList, locationList, notificationList] = await Promise.all([
+        api.get('/fleet/shipments'),
+        api.get('/fleet/shipments/locations'),
+        api.get('/fleet/shipments/notifications'),
+      ]);
+      setShipments(shipmentList);
+      setLocations(locationList);
+      setNotifications(notificationList);
     } catch (err) {
       setError(err.message);
     }
@@ -37,9 +48,19 @@ export default function ShipmentsPanel({ vehicles, onChanged }) {
     }
   };
 
+  const fromWarehouse = form.source === 'WAREHOUSE';
+  const warehouses = locations.filter((location) => location.kind === 'WAREHOUSE');
+  const receivers = locations.filter((location) => location.kind === (fromWarehouse ? 'SHOP' : 'WAREHOUSE'));
+  const setForm2 = (patch) => setForm({ ...form, ...patch });
+
   const create = async (event) => {
     event.preventDefault();
-    const payload = { ...form, weight_kg: Number(form.weight_kg) };
+    const payload = {
+      origin_location_id: fromWarehouse ? Number(form.origin_location_id) : null,
+      origin_supplier: fromWarehouse ? null : form.origin_supplier.trim(),
+      destination_location_id: Number(form.destination_location_id),
+      weight_kg: Number(form.weight_kg),
+    };
     if (await run(() => api.post('/fleet/shipments', payload), 'Shipment created')) setForm(blank);
   };
 
@@ -59,92 +80,125 @@ export default function ShipmentsPanel({ vehicles, onChanged }) {
   const setPlan = (id, key, value) =>
     setPlans((current) => ({ ...current, [id]: { ...current[id], [key]: value } }));
 
-  // Picking a date turns the list into that day's driver schedule.
-  const visible = day
-    ? shipments
-        .filter((s) => s.delivery_date === day)
-        .sort((a, b) => (a.driver_name || '').localeCompare(b.driver_name || ''))
-    : shipments;
+  const unread = notifications.filter((item) => !item.is_read).length;
 
   return (
-    <Card title="Shipments & delivery planning">
-      <form onSubmit={create} className="form-stack">
-        {[['origin', 'From'], ['destination', 'To'], ['weight_kg', 'Weight (kg)']].map(([key, label]) => (
-          <Field key={key} label={label}>
-            <Input
-              required
-              type={key === 'weight_kg' ? 'number' : 'text'}
-              min="1"
-              value={form[key]}
-              onChange={(event) => setForm({ ...form, [key]: event.target.value })}
-            />
-          </Field>
-        ))}
-        <Button type="submit">Create shipment</Button>
-      </form>
+    <>
+      <Chips
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'shipments', label: 'Shipments', count: shipments.length },
+          { value: 'schedule', label: 'Driver schedule' },
+          { value: 'notifications', label: 'Receiver notifications', count: unread },
+        ]}
+      />
 
-      <Field label="Driver schedule for date">
-        <Input type="date" value={day} onChange={(event) => setDay(event.target.value)} />
-      </Field>
-
-      {visible.length === 0 ? (
-        <EmptyState title="No shipments" />
-      ) : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr><th>Shipment</th><th>Plan</th><th>Timeline</th><th /></tr>
-            </thead>
-            <tbody>
-              {visible.map((s) => (
-                <tr key={s.id}>
-                  <td>
-                    <strong className="mono">{s.shipment_number}</strong>
-                    <div className="cell-sub">{s.origin} → {s.destination} · {s.weight_kg} kg</div>
-                  </td>
-                  <td>
-                    {s.delivery_date && (
-                      <div>{formatDate(s.delivery_date)} · {s.plate_number} · {s.driver_name}</div>
-                    )}
-                    {s.status === 'PACKED' && (
-                      <div className="row-actions">
-                        <Select value={plans[s.id]?.vehicle_id || ''} onChange={(e) => setPlan(s.id, 'vehicle_id', e.target.value)}>
-                          <option value="">Vehicle</option>
-                          {vehicles.map((v) => (
-                            <option key={v.id} value={v.id}>{v.plate_number} ({v.capacity_kg} kg)</option>
-                          ))}
-                        </Select>
-                        <Input type="date" value={plans[s.id]?.delivery_date || ''} onChange={(e) => setPlan(s.id, 'delivery_date', e.target.value)} />
-                        <Button variant="ghost" disabled={!plans[s.id]?.vehicle_id || !plans[s.id]?.delivery_date} onClick={() => plan(s.id)}>
-                          Plan
-                        </Button>
-                      </div>
-                    )}
-                  </td>
-                  <td>
-                    <Badge tone={s.status === 'DELIVERED' ? 'ok' : 'info'}>{s.status.replace('_', ' ')}</Badge>
-                    {s.events.map((e) => (
-                      <div key={e.status} className="cell-sub">
-                        {e.status.replace('_', ' ')} · {new Date(e.created_at).toLocaleString()}
-                      </div>
-                    ))}
-                  </td>
-                  <td className="align-right">
-                    {s.status !== 'DELIVERED' && (
-                      <Button onClick={() => advance(s.id)}>Next status</Button>
-                    )}
-                    {s.status === 'PACKED' && (
-                      <Button variant="danger" onClick={() => run(() => api.del(`/fleet/shipments/${s.id}`), 'Shipment deleted')}>
-                        Delete
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {tab === 'schedule' && <DriverSchedule drivers={drivers} onChanged={load} />}
+      {tab === 'notifications' && (
+        <ReceiverNotifications locations={locations} notifications={notifications} onChanged={load} />
       )}
-    </Card>
+
+      {tab === 'shipments' && (
+        <Card title="Shipments & delivery planning">
+          <form onSubmit={create} className="form-stack">
+            <Field label="Shipment type">
+              <Select
+                value={form.source}
+                onChange={(event) => setForm({ ...blank, source: event.target.value })}
+              >
+                <option value="WAREHOUSE">Warehouse to shop</option>
+                <option value="SUPPLIER">Supplier to warehouse</option>
+              </Select>
+            </Field>
+            {fromWarehouse ? (
+              <Field label="From (warehouse)">
+                <Select required value={form.origin_location_id} onChange={(event) => setForm2({ origin_location_id: event.target.value })}>
+                  <option value="">Choose…</option>
+                  {warehouses.map((location) => (
+                    <option key={location.id} value={location.id}>{location.name}</option>
+                  ))}
+                </Select>
+              </Field>
+            ) : (
+              <Field label="From (supplier name)">
+                <Input required value={form.origin_supplier} onChange={(event) => setForm2({ origin_supplier: event.target.value })} />
+              </Field>
+            )}
+            <Field label={fromWarehouse ? 'To (shop)' : 'To (warehouse)'}>
+              <Select required value={form.destination_location_id} onChange={(event) => setForm2({ destination_location_id: event.target.value })}>
+                <option value="">Choose…</option>
+                {receivers.map((location) => (
+                  <option key={location.id} value={location.id}>{location.name}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Weight (kg)">
+              <Input required type="number" min="1" value={form.weight_kg} onChange={(event) => setForm2({ weight_kg: event.target.value })} />
+            </Field>
+            <Button type="submit">Create shipment</Button>
+          </form>
+
+          {shipments.length === 0 ? (
+            <EmptyState title="No shipments" />
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr><th>Shipment</th><th>Plan</th><th>Timeline</th><th /></tr>
+                </thead>
+                <tbody>
+                  {shipments.map((s) => (
+                    <tr key={s.id}>
+                      <td>
+                        <strong className="mono">{s.shipment_number}</strong>
+                        <div className="cell-sub">{s.origin} → {s.destination} · {s.weight_kg} kg</div>
+                      </td>
+                      <td>
+                        {s.delivery_date && (
+                          <div>{formatDate(s.delivery_date)} · {s.plate_number} · {s.driver_name}</div>
+                        )}
+                        {s.status === 'PACKED' && (
+                          <div className="row-actions">
+                            <Select value={plans[s.id]?.vehicle_id || ''} onChange={(e) => setPlan(s.id, 'vehicle_id', e.target.value)}>
+                              <option value="">Vehicle</option>
+                              {vehicles.map((v) => (
+                                <option key={v.id} value={v.id}>{v.plate_number} ({v.capacity_kg} kg)</option>
+                              ))}
+                            </Select>
+                            <Input type="date" value={plans[s.id]?.delivery_date || ''} onChange={(e) => setPlan(s.id, 'delivery_date', e.target.value)} />
+                            <Button variant="ghost" disabled={!plans[s.id]?.vehicle_id || !plans[s.id]?.delivery_date} onClick={() => plan(s.id)}>
+                              Plan
+                            </Button>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <Badge tone={s.status === 'DELIVERED' ? 'ok' : 'info'}>{s.status.replace('_', ' ')}</Badge>
+                        {s.events.map((e) => (
+                          <div key={e.status} className="cell-sub">
+                            {e.status.replace('_', ' ')} · {new Date(e.created_at).toLocaleString()}
+                          </div>
+                        ))}
+                      </td>
+                      <td className="align-right">
+                        {s.status !== 'DELIVERED' && (
+                          <Button onClick={() => advance(s.id)}>Next status</Button>
+                        )}
+                        {s.status === 'PACKED' && (
+                          <Button variant="danger" onClick={() => run(() => api.del(`/fleet/shipments/${s.id}`), 'Shipment deleted')}>
+                            Delete
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+    </>
   );
 }

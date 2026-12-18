@@ -28,11 +28,12 @@ const DRIVER_STATUSES = ['ACTIVE', 'ON_LEAVE', 'INACTIVE'];
 const statusTone = { AVAILABLE: 'ok', IN_TRANSIT: 'info', MAINTENANCE: 'warn', ACTIVE: 'ok', ON_LEAVE: 'warn', INACTIVE: 'neutral' };
 
 const blankVehicle = { plate_number: '', model: '', capacity_kg: '0', status: 'AVAILABLE' };
-const blankDriver = { full_name: '', phone: '', license_number: '', license_expiry: '', status: 'ACTIVE' };
+const blankDriver = { full_name: '', phone: '', license_number: '', license_expiry: '', status: 'ACTIVE', user_id: '' };
 
 export default function FleetPage() {
   const [vehicles, setVehicles] = useState([]);
   const [drivers, setDrivers] = useState([]);
+  const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const { setError, setNotice } = useFeedback();
   const confirm = useConfirm();
@@ -50,12 +51,14 @@ export default function FleetPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [vehicleList, driverList] = await Promise.all([
+      const [vehicleList, driverList, accountList] = await Promise.all([
         api.get('/fleet/vehicles'),
         api.get('/fleet/drivers'),
+        api.get('/fleet/driver-accounts'),
       ]);
       setVehicles(vehicleList);
       setDrivers(driverList);
+      setAccounts(accountList);
       setError('');
     } catch (err) {
       setError(err.message);
@@ -93,6 +96,7 @@ export default function FleetPage() {
             license_number: driver.license_number,
             license_expiry: driver.license_expiry || '',
             status: driver.status,
+            user_id: driver.user_id ? String(driver.user_id) : '',
           }
         : blankDriver
     );
@@ -137,6 +141,7 @@ export default function FleetPage() {
         license_number: driverForm.license_number.trim(),
         license_expiry: driverForm.license_expiry || null,
         status: driverForm.status,
+        user_id: driverForm.user_id ? Number(driverForm.user_id) : null,
       };
       if (driverModal?.id) {
         await api.patch(`/fleet/drivers/${driverModal.id}`, payload);
@@ -359,7 +364,7 @@ export default function FleetPage() {
         )}
       </Card>
 
-      <ShipmentsPanel vehicles={vehicles} onChanged={load} />
+      <ShipmentsPanel vehicles={vehicles} drivers={drivers} onChanged={load} />
 
       {vehicleModal && (
         <Modal
@@ -450,6 +455,21 @@ export default function FleetPage() {
                 value={driverForm.license_expiry}
                 onChange={(event) => setDriverForm({ ...driverForm, license_expiry: event.target.value })}
               />
+            </Field>
+            <Field label="Login account (for the driver panel)">
+              <Select
+                value={driverForm.user_id}
+                onChange={(event) => setDriverForm({ ...driverForm, user_id: event.target.value })}
+              >
+                <option value="">None</option>
+                {accounts
+                  .filter((account) => !drivers.some((d) => d.user_id === account.id && d.id !== driverModal.id))
+                  .map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.full_name} ({account.email})
+                    </option>
+                  ))}
+              </Select>
             </Field>
             <Field label="Status">
               <Select

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.database.base import Base
 from app.models.base import Model, TimestampMixin
+from app.models.user import User
 
 DRIVER_STATUSES = ("ACTIVE", "ON_LEAVE", "INACTIVE")
 VEHICLE_STATUSES = ("AVAILABLE", "IN_TRANSIT", "MAINTENANCE")
@@ -24,8 +25,23 @@ class Driver(Base, Model, TimestampMixin):
     license_number: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
     license_expiry: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE")
+    # The DRIVER sign-in account this profile belongs to (one account per driver).
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), unique=True, nullable=True
+    )
 
     vehicle: Mapped["Vehicle | None"] = relationship(back_populates="driver")
+
+    @classmethod
+    def for_user(cls, db: Session, user_id: int) -> "Driver | None":
+        """SELECT the driver profile linked to a sign-in account."""
+        return db.scalars(select(cls).where(cls.user_id == user_id)).first()
+
+    @classmethod
+    def driver_accounts(cls, db: Session) -> list[User]:
+        """SELECT the active sign-in accounts that have the DRIVER role."""
+        statement = select(User).where(User.role == "DRIVER", User.is_active.is_(True))
+        return list(db.scalars(statement.order_by(User.full_name)).all())
 
     @classmethod
     def all(
