@@ -52,8 +52,11 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       ...state,
-      async login({ email, password, remember }) {
-        const user = finish(await api.post('/auth/login', { email, password }), remember);
+      async login({ email, password, remember, loginAs }) {
+        const user = finish(
+          await api.post('/auth/login', { email, password, login_as: loginAs }),
+          remember
+        );
         setNotice(`Welcome back, ${user.full_name.split(' ')[0]}.`);
       },
       async register({ fullName, email, password, remember }) {

@@ -5,6 +5,26 @@ import './auth.css';
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const STRENGTH_LABELS = ['', 'Weak', 'Fair', 'Good', 'Strong'];
 
+// Shop staff first, then the two outside logins (supplier portal, delivery panel).
+const LOGIN_ROLES = [
+  { value: 'OWNER', label: 'Owner', hint: 'Full access' },
+  { value: 'WAREHOUSE_MANAGER', label: 'Warehouse manager', hint: 'Stock, suppliers, dispatch' },
+  { value: 'SHOP_MANAGER', label: 'Shop manager', hint: 'Shop orders and counts' },
+  { value: 'CASHIER', label: 'Cashier', hint: 'Billing and returns' },
+  { value: 'SUPPLIER', label: 'Supplier', hint: 'Quotes and orders' },
+  { value: 'DRIVER', label: 'Delivery driver', hint: 'Daily deliveries' },
+];
+const ROLE_KEY = 'stockwise.loginAs';
+
+function savedRole() {
+  try {
+    const value = localStorage.getItem(ROLE_KEY);
+    return LOGIN_ROLES.some((role) => role.value === value) ? value : 'OWNER';
+  } catch {
+    return 'OWNER';
+  }
+}
+
 const MODES = {
   login: {
     title: 'Welcome back',
@@ -257,6 +277,7 @@ export default function AuthPage() {
   const [mode, setMode] = useState('login');
   const [values, setValues] = useState({ fullName: '', email: '', password: '', confirm: '' });
   const [remember, setRemember] = useState(true);
+  const [loginAs, setLoginAs] = useState(savedRole);
   const [touched, setTouched] = useState({});
   const [attempted, setAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -317,8 +338,16 @@ export default function AuthPage() {
     setServerError('');
     try {
       const email = values.email.trim().toLowerCase();
-      if (mode === 'login') await login({ email, password: values.password, remember });
-      else await register({ fullName: values.fullName.trim(), email, password: values.password, remember });
+      if (mode === 'login') {
+        try {
+          localStorage.setItem(ROLE_KEY, loginAs);
+        } catch {
+          /* remembering the choice is optional */
+        }
+        await login({ email, password: values.password, remember, loginAs });
+      } else {
+        await register({ fullName: values.fullName.trim(), email, password: values.password, remember });
+      }
     } catch (error) {
       setServerError(error.message);
       shake();
@@ -365,6 +394,31 @@ export default function AuthPage() {
             {serverError && (
               <div className="auth-alert" role="alert">
                 {serverError}
+              </div>
+            )}
+
+            {mode === 'login' && (
+              <div className="auth-role" role="radiogroup" aria-label="Sign in as">
+                <span className="auth-role-label">Sign in as</span>
+                <div className="auth-role-options">
+                  {LOGIN_ROLES.map((role) => (
+                    <button
+                      key={role.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={loginAs === role.value}
+                      className={loginAs === role.value ? 'is-active' : ''}
+                      onClick={() => {
+                        setLoginAs(role.value);
+                        if (serverError) setServerError('');
+                      }}
+                    >
+                      <strong>{role.label}</strong>
+                      <small>{role.hint}</small>
+                    </button>
+                  ))}
+                </div>
+                <span className="auth-role-note">Pick the role your account was given. It must match.</span>
               </div>
             )}
 

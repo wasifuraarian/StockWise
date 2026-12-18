@@ -1,0 +1,99 @@
+/* Product Catalogue - photo, expiry settings and filters */
+.thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #f2f4f7;
+  border: 1px solid var(--line);
+  flex: none;
+}
+.thumb-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #98a2b3;
+  font-size: 11px;
+  font-weight: 700;
+}
+.product-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.photo-field {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.photo-preview {
+  width: 96px;
+  height: 96px;
+  border-radius: 12px;
+  border: 1px dashed #c4cad4;
+  background: #f9fafb;
+  object-fit: cover;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #98a2b3;
+  font-size: 12px;
+  text-align: center;
+  overflow: hidden;
+  flex: none;
+}
+.photo-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.photo-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.file-input {
+  display: none;
+}
+
+.expiry-box {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #fafbfd;
+}
+.expiry-box .form-grid {
+  margin-top: 12px;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.check-row input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+}
+
+.plain-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.filter-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.expiry-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+}

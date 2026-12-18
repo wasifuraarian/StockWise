@@ -4,6 +4,7 @@ import CatalogPage from '../features/catalog/CatalogPage.jsx';
 import ProductCataloguePage from '../features/products/ProductCataloguePage.jsx';
 import StockCountPage from '../features/stock/StockCountPage.jsx';
 import FleetPage from '../features/fleet/FleetPage.jsx';
+import PortalPage from '../features/portal/PortalPage.jsx';
 
 export const FEATURES = [
   { key: 'overview', title: 'Dashboard', component: OverviewPage, icon: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z' },
@@ -12,16 +13,18 @@ export const FEATURES = [
   { key: 'restock', title: 'Restock Orders', component: RestockOrdersPage, icon: 'M4 6h16M4 12h16M4 18h10' },
   { key: 'catalog', title: 'Catalog', component: CatalogPage, icon: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01' },
   { key: 'fleet', title: 'Fleet', component: FleetPage, icon: 'M1 6h13v10H1zM14 10h5l3 3v3h-8zM6 19a2 2 0 100-4 2 2 0 000 4zM18 19a2 2 0 100-4 2 2 0 000 4z' },
+  { key: 'portal', title: 'My portal', component: PortalPage, icon: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0' },
 ];
 
 export const DEFAULT_ROUTE = 'overview';
 
-/** Read the active route from the URL hash, falling back to the dashboard. */
-export function readRoute() {
+/** Read the active route from the URL hash, falling back to the first page this person may see. */
+export function readRoute(features = FEATURES) {
   const key = window.location.hash.replace('#', '');
-  return FEATURES.some((feature) => feature.key === key) ? key : DEFAULT_ROUTE;
+  if (features.some((feature) => feature.key === key)) return key;
+  return (features.find((feature) => feature.key === DEFAULT_ROUTE) || features[0]).key;
 }
 
-export function routeFor(key) {
-  return FEATURES.find((feature) => feature.key === key) || FEATURES[0];
+export function routeFor(key, features = FEATURES) {
+  return features.find((feature) => feature.key === key) || features[0];
 }

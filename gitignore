@@ -1,0 +1,56 @@
+# ============================================================
+# StockWise .gitignore
+# Keeps only source code, config templates and database scripts.
+# ============================================================
+
+# ---- Frontend (React + Vite) ----
+# Rebuilt by start.cmd / npm install, so never commit them
+frontend/node_modules/
+frontend/dist/
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.vite/
+*.tsbuildinfo
+
+# ---- Backend (Python / FastAPI) ----
+backend/.venv/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# ---- Secrets and local settings ----
+# Real settings stay on your computer; backend/.env.example is the shared template
+.env
+.env.*
+!.env.example
+backend/.secret_key
+*.pem
+*.key
+
+# ---- Local tools / generated files ----
+tools/
+*.log
+logs/
+*.tmp
+*.bak
+*.swp
+*~
+
+# ---- Editors and operating system ----
+.vscode/
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+desktop.ini

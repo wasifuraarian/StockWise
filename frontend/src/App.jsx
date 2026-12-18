@@ -3,6 +3,7 @@ import { api } from './services/client';
 import AuthPage from './features/auth/AuthPage.jsx';
 import { useAuth } from './features/auth/AuthProvider.jsx';
 import { FEATURES, readRoute, routeFor } from './routing/routes';
+import { canViewPage } from './shared/permissions';
 
 const initials = (name) =>
   name
@@ -13,14 +14,16 @@ const initials = (name) =>
     .join('');
 
 function Shell({ user, onLogout }) {
-  const [activeKey, setActiveKey] = useState(readRoute);
+  // Only the pages this role may open (a supplier or driver sees just their portal).
+  const features = FEATURES.filter((feature) => canViewPage(user, feature.key));
+  const [activeKey, setActiveKey] = useState(() => readRoute(features));
   const [params, setParams] = useState(null);
   const [navId, setNavId] = useState(0);
   const [health, setHealth] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
-    const onHashChange = () => setActiveKey(readRoute());
+    const onHashChange = () => setActiveKey(readRoute(features));
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -44,7 +47,7 @@ function Shell({ user, onLogout }) {
     setSidebarOpen(false);
   };
 
-  const active = routeFor(activeKey);
+  const active = routeFor(activeKey, features);
   const ActiveView = active.component;
   const online = health?.status === 'ok';
 
@@ -58,7 +61,7 @@ function Shell({ user, onLogout }) {
         </div>
 
         <nav>
-          {FEATURES.map((feature) => (
+          {features.map((feature) => (
             <button
               key={feature.key}
               type="button"

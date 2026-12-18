@@ -1,0 +1,46 @@
+/* Stock Count & Adjustment */
+.sheet-toolbar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.count-input {
+  width: 96px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-foot {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.sheet-foot .input {
+  min-width: 260px;
+}
+.sheet-summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+.role-note {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.review-note {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+  max-width: 220px;
+}
+.stack-gap {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
