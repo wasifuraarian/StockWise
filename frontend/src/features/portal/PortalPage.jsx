@@ -1,6 +1,7 @@
 import { Badge, Card, PageHeader } from '../../shared/components/ui';
 import { ROLE_LABELS } from '../../shared/permissions';
 import { useAuth } from '../auth/AuthProvider';
+import DriverPortal from '../fleet/DriverPortal';
 
 // What each outside role will be able to do once its module is built
 // (Supplier Portal with Chat, Shipment Tracking & Delivery Planning).
@@ -64,6 +65,7 @@ export default function PortalPage() {
           )}
         </Card>
       </div>
+      {role === 'DRIVER' && <DriverPortal />}
     </>
   );
 }

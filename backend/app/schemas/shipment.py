@@ -48,6 +48,27 @@ class ShipmentOut(OutputModel):
     events: list[EventOut]
 
 
+class VehicleBrief(OutputModel):
+    plate_number: str
+    model: str
+    capacity_kg: int
+    status: str
+
+
+class DriverProfileOut(OutputModel):
+    full_name: str
+    email: str | None
+    phone: str
+    license_number: str
+    license_expiry: date | None
+    status: str
+    vehicle: VehicleBrief | None
+    today_total: int
+    today_delivered: int
+    today_on_road: int
+    upcoming: list[ShipmentOut]
+
+
 class NotificationOut(OutputModel):
     id: int
     shipment_id: int

@@ -90,6 +90,12 @@ class Shipment(Base, Model, TimestampMixin):
         return list(db.scalars(statement.order_by(cls.id)).all())
 
     @classmethod
+    def open_for_driver(cls, db: Session, driver_id: int) -> list["Shipment"]:
+        """SELECT a driver's planned shipments that are not delivered yet, soonest first."""
+        statement = select(cls).where(cls.driver_id == driver_id, cls.status != "DELIVERED")
+        return list(db.scalars(statement.order_by(cls.delivery_date, cls.id)).all())
+
+    @classmethod
     def on_road(cls, db: Session, vehicle_id: int) -> int:
         """SELECT COUNT of this vehicle's dispatched, undelivered shipments."""
         return cls.count_where(

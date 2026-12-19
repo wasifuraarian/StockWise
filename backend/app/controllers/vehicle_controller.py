@@ -42,7 +42,9 @@ class VehicleController:
         """PATCH /api/fleet/vehicles/{id}/driver - assign or clear the driver."""
         vehicle = self._vehicle(vehicle_id)
         if payload.driver_id is not None:
-            self._ensure_available_driver(payload.driver_id, vehicle_id=vehicle.id)
+            self._ensure_available_driver(
+                payload.driver_id, vehicle_id=vehicle.id, move=payload.move
+            )
         return render_vehicle(vehicle.update(self.db, {"driver_id": payload.driver_id}))
 
     def destroy(self, vehicle_id: int) -> None:
@@ -59,9 +61,12 @@ class VehicleController:
         return vehicle
 
     def _ensure_available_driver(
-        self, driver_id: int, vehicle_id: int | None = None
+        self, driver_id: int, vehicle_id: int | None = None, move: bool = False
     ) -> Driver:
-        """A driver may only be assigned to one vehicle, and only while ACTIVE."""
+        """A driver drives one vehicle at a time and only while ACTIVE.
+
+        With move=True a driver already on another vehicle is taken off it first.
+        """
         driver = Driver.find(self.db, driver_id)
         if driver is None:
             raise NotFoundError(f"Driver #{driver_id} was not found")
@@ -70,7 +75,9 @@ class VehicleController:
                 f"Driver '{driver.full_name}' is {driver.status.lower()} and cannot be assigned"
             )
         other = Vehicle.assigned_to_driver(self.db, driver.id, exclude_id=vehicle_id)
-        if other is not None:
+        if other is not None and move:
+            other.update(self.db, {"driver_id": None})
+        elif other is not None:
             raise ConflictError(
                 f"Driver '{driver.full_name}' is already assigned to vehicle {other.plate_number}"
             )

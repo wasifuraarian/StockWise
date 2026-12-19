@@ -25,6 +25,9 @@ router = APIRouter(
     prefix="/fleet", tags=["Mehedi Hasan Somoy | Vehicle & Driver Management"]
 )
 
+# Driver profiles (and their sign-in accounts) are managed by owners and warehouse managers.
+can_manage = require_roles(OWNER, WAREHOUSE_MANAGER, action="manage drivers")
+
 
 # --------------------------------------------------------------------------- #
 # Vehicles
@@ -81,20 +84,29 @@ def list_drivers(
 
 
 @router.post(
-    "/drivers", response_model=DriverOut, status_code=status.HTTP_201_CREATED
+    "/drivers",
+    response_model=DriverOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(can_manage)],
 )
 def create_driver(payload: DriverCreate, db: Session = Depends(get_db)):
     return DriverController(db).store(payload)
 
 
-@router.patch("/drivers/{driver_id}", response_model=DriverOut)
+@router.patch(
+    "/drivers/{driver_id}", response_model=DriverOut, dependencies=[Depends(can_manage)]
+)
 def update_driver(
     driver_id: int, payload: DriverUpdate, db: Session = Depends(get_db)
 ):
     return DriverController(db).update(driver_id, payload)
 
 
-@router.delete("/drivers/{driver_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/drivers/{driver_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(can_manage)],
+)
 def delete_driver(driver_id: int, db: Session = Depends(get_db)):
     DriverController(db).destroy(driver_id)
 

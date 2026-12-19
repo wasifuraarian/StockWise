@@ -16,6 +16,7 @@ from app.core.permissions import (
 from app.database.session import get_db
 from app.models.user import User
 from app.schemas.shipment import (
+    DriverProfileOut,
     LocationBrief,
     NotificationOut,
     ShipmentCreate,
@@ -49,6 +50,11 @@ def list_locations(db: Session = Depends(get_db)):
 @router.get("/schedule", response_model=list[ShipmentOut], dependencies=[Depends(can_manage)])
 def driver_schedule(driver_id: int, day: date | None = None, db: Session = Depends(get_db)):
     return ShipmentController(db).schedule(driver_id, day)
+
+
+@router.get("/my-profile", response_model=DriverProfileOut)
+def my_profile(user: User = Depends(is_driver), db: Session = Depends(get_db)):
+    return ShipmentController(db).my_profile(user)
 
 
 @router.get("/my-schedule", response_model=list[ShipmentOut])

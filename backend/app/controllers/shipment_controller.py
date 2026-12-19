@@ -23,6 +23,7 @@ from app.schemas.shipment import ShipmentCreate, ShipmentPlan
 from app.views.shipment_view import (
     render_locations,
     render_notifications,
+    render_profile,
     render_shipment,
     render_shipments,
 )
@@ -150,6 +151,19 @@ class ShipmentController:
         if driver is None:
             raise NotFoundError("No driver profile is linked to your account. Ask a manager.")
         return self.schedule(driver.id, day)
+
+    def my_profile(self, user: User) -> dict:
+        """GET /api/fleet/shipments/my-profile - the signed-in driver's own page."""
+        driver = Driver.for_user(self.db, user.id)
+        if driver is None:
+            raise NotFoundError("No driver profile is linked to your account. Ask a manager.")
+        return render_profile(
+            driver,
+            Driver.assigned_vehicle(self.db, driver.id),
+            user.email,
+            Shipment.for_driver(self.db, driver.id, date.today()),
+            Shipment.open_for_driver(self.db, driver.id),
+        )
 
     # ------------------------------------------------------------------ #
     # Receiver notifications

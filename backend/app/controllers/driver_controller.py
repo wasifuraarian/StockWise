@@ -6,7 +6,9 @@ MVC role: Controller. Owned by Mehedi Hasan Somoy - "Vehicle & Driver Management
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.security import hash_password
 from app.models.fleet import Driver
+from app.models.user import User
 from app.schemas.fleet import DriverCreate, DriverUpdate
 from app.views.fleet_view import render_accounts, render_driver, render_drivers
 
@@ -37,6 +39,7 @@ class DriverController:
                 f"License '{data['license_number']}' is already registered"
             )
         self._check_account(data.get("user_id"))
+        self._create_login(data, data["full_name"])
         return render_driver(Driver(**data).save(self.db))
 
     def update(self, driver_id: int, payload: DriverUpdate) -> dict:
@@ -57,6 +60,7 @@ class DriverController:
                     f"Driver is assigned to vehicle {vehicle.plate_number}. "
                     "Unassign the driver before changing the status."
                 )
+        self._create_login(data, data.get("full_name") or driver.full_name)
         return render_driver(driver.update(self.db, data))
 
     def destroy(self, driver_id: int) -> None:
@@ -68,6 +72,19 @@ class DriverController:
                 f"Driver is assigned to vehicle {vehicle.plate_number}. Unassign first."
             )
         driver.delete(self.db)
+
+    def _create_login(self, data: dict, full_name: str) -> None:
+        """Give this driver their own DRIVER sign-in account and link it."""
+        email = data.pop("login_email", None)
+        password = data.pop("login_password", None)
+        if not email:
+            return
+        if User.find_by_email(self.db, email):
+            raise ConflictError("An account with this email already exists")
+        user = User(
+            full_name=full_name, email=email, password_hash=hash_password(password), role="DRIVER"
+        ).save(self.db)
+        data["user_id"] = user.id
 
     def _check_account(self, user_id: int | None, exclude_id: int | None = None) -> None:
         """A driver may only be linked to an existing DRIVER account nobody else uses."""

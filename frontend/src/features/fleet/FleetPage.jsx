@@ -28,7 +28,7 @@ const DRIVER_STATUSES = ['ACTIVE', 'ON_LEAVE', 'INACTIVE'];
 const statusTone = { AVAILABLE: 'ok', IN_TRANSIT: 'info', MAINTENANCE: 'warn', ACTIVE: 'ok', ON_LEAVE: 'warn', INACTIVE: 'neutral' };
 
 const blankVehicle = { plate_number: '', model: '', capacity_kg: '0', status: 'AVAILABLE' };
-const blankDriver = { full_name: '', phone: '', license_number: '', license_expiry: '', status: 'ACTIVE', user_id: '' };
+const blankDriver = { full_name: '', phone: '', license_number: '', license_expiry: '', status: 'ACTIVE', user_id: '', login_email: '', login_password: '' };
 
 export default function FleetPage() {
   const [vehicles, setVehicles] = useState([]);
@@ -141,7 +141,10 @@ export default function FleetPage() {
         license_number: driverForm.license_number.trim(),
         license_expiry: driverForm.license_expiry || null,
         status: driverForm.status,
-        user_id: driverForm.user_id ? Number(driverForm.user_id) : null,
+        user_id: driverForm.user_id && driverForm.user_id !== 'new' ? Number(driverForm.user_id) : null,
+        ...(driverForm.user_id === 'new'
+          ? { login_email: driverForm.login_email.trim(), login_password: driverForm.login_password }
+          : {}),
       };
       if (driverModal?.id) {
         await api.patch(`/fleet/drivers/${driverModal.id}`, payload);
@@ -162,8 +165,12 @@ export default function FleetPage() {
   const assignDriver = async (vehicle, driverId) => {
     setError('');
     try {
+      // A driver already on another vehicle is moved here, after the user agrees.
+      const current = vehicles.find((v) => v.driver_id === Number(driverId) && v.id !== vehicle.id);
+      if (current && !(await confirm(`Move this driver from ${current.plate_number} to ${vehicle.plate_number}?`))) return;
       await api.patch(`/fleet/vehicles/${vehicle.id}/driver`, {
         driver_id: driverId ? Number(driverId) : null,
+        move: Boolean(current),
       });
       setNotice(
         driverId ? 'Driver assigned.' : `Driver unassigned from ${vehicle.plate_number}.`
@@ -196,12 +203,12 @@ export default function FleetPage() {
     }
   };
 
-  const availableDrivers = (vehicleId) =>
-    drivers.filter((driver) => {
-      if (driver.status !== 'ACTIVE') return false;
-      const owner = vehicles.find((vehicle) => vehicle.driver_id === driver.id);
-      return !owner || owner.id === vehicleId;
-    });
+  // Every active driver can be picked; one already on another vehicle is moved (after a confirm).
+  const availableDrivers = () => drivers.filter((driver) => driver.status === 'ACTIVE');
+  const driverLabel = (driver, vehicleId) => {
+    const owner = vehicles.find((vehicle) => vehicle.driver_id === driver.id);
+    return owner && owner.id !== vehicleId ? `${driver.full_name} (on ${owner.plate_number})` : driver.full_name;
+  };
 
   const shownVehicles = vehicles.filter((vehicle) => !vf || vehicle.status === vf);
   const needle = dq.trim().toLowerCase();
@@ -277,14 +284,11 @@ export default function FleetPage() {
                         onChange={(event) => assignDriver(vehicle, event.target.value)}
                       >
                         <option value="">Unassigned</option>
-                        {availableDrivers(vehicle.id).map((driver) => (
+                        {availableDrivers().map((driver) => (
                           <option key={driver.id} value={driver.id}>
-                            {driver.full_name}
+                            {driverLabel(driver, vehicle.id)}
                           </option>
                         ))}
-                        {vehicle.driver_id && (
-                          <option value={vehicle.driver_id}>{vehicle.driver_name}</option>
-                        )}
                       </Select>
                     </td>
                     <td className="align-right">
@@ -460,6 +464,7 @@ export default function FleetPage() {
                 onChange={(event) => setDriverForm({ ...driverForm, user_id: event.target.value })}
               >
                 <option value="">None</option>
+                <option value="new">+ Create a new login for this driver</option>
                 {accounts
                   .filter((account) => !drivers.some((d) => d.user_id === account.id && d.id !== driverModal.id))
                   .map((account) => (
@@ -469,6 +474,29 @@ export default function FleetPage() {
                   ))}
               </Select>
             </Field>
+            {driverForm.user_id === 'new' && (
+              <>
+                <Field label="Driver's login email">
+                  <Input
+                    required
+                    type="email"
+                    autoComplete="off"
+                    value={driverForm.login_email}
+                    onChange={(event) => setDriverForm({ ...driverForm, login_email: event.target.value })}
+                  />
+                </Field>
+                <Field label="Password (8+ characters, a letter and a number)">
+                  <Input
+                    required
+                    type="password"
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={driverForm.login_password}
+                    onChange={(event) => setDriverForm({ ...driverForm, login_password: event.target.value })}
+                  />
+                </Field>
+              </>
+            )}
             <Field label="Status">
               <Select
                 value={driverForm.status}
