@@ -1,7 +1,7 @@
 """Alert response rendering (MVC View)."""
 
-from app.models.alert import Alert
-from app.schemas.alert import AlertOut
+from app.models.alert import Alert, StockBatch
+from app.schemas.alert import AlertOut, BatchOut, ThresholdRow
 
 
 def render_alert(alert: Alert) -> dict:
@@ -29,3 +29,36 @@ def render_alert(alert: Alert) -> dict:
 
 def render_alerts(alerts: list[Alert]) -> list[dict]:
     return [render_alert(alert) for alert in alerts]
+
+
+# ------------------------------------------------------------ thresholds
+def render_threshold_rows(rows: list[dict]) -> list[dict]:
+    return [ThresholdRow(**row).model_dump(mode="json") for row in rows]
+
+
+def render_threshold_row(row: dict) -> dict:
+    return ThresholdRow(**row).model_dump(mode="json")
+
+
+# --------------------------------------------------------------- batches
+def render_batch(batch: StockBatch) -> dict:
+    return BatchOut(
+        id=batch.id,
+        product_id=batch.product_id,
+        product_name=batch.product.name,
+        product_sku=batch.product.sku,
+        unit_symbol=batch.product.unit_symbol,
+        location_id=batch.location_id,
+        location_name=batch.location.name,
+        batch_number=batch.batch_number,
+        quantity=batch.quantity,
+        expiry_date=batch.expiry_date,
+        received_on=batch.received_on,
+        days_to_expiry=batch.days_to_expiry,
+        alert_days=batch.product.expiry_alert_days,
+        status=batch.status,
+    ).model_dump(mode="json")
+
+
+def render_batches(batches: list[StockBatch]) -> list[dict]:
+    return [render_batch(batch) for batch in batches]
