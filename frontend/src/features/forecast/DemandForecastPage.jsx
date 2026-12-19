@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { fmtDate, money, swApi } from '../shared/swApi';
-import '../shared/swFeatures.css';
+import { fmtDate, money, swApi } from '../features/shared/swApi';
+import { useCurrentUser } from '../features/shared/useCurrentUser';
+import '../features/shared/swFeatures.css';
 
 const URGENCY_FILTERS = ['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'OK', 'NO_DATA'];
 const URGENCY_BADGE = {
@@ -86,7 +87,10 @@ function TopVelocityBars({ items }) {
   );
 }
 
-export default function DemandForecastPage({ onNavigate }) {
+export default function DemandForecastPage({ onNavigate, user: propUser }) {
+  const { role } = useCurrentUser(propUser);
+  const canCreateOrder = ['OWNER', 'WAREHOUSE_MANAGER', 'SHOP_MANAGER'].includes(role);
+
   const [locations, setLocations] = useState([]);
   const [locationId, setLocationId] = useState('');
   const [lookbackDays, setLookbackDays] = useState(30);
@@ -101,6 +105,8 @@ export default function DemandForecastPage({ onNavigate }) {
   const [activeProduct, setActiveProduct] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [notice, setNotice] = useState(null);
 
   useEffect(() => {
     swApi
@@ -158,21 +164,40 @@ export default function DemandForecastPage({ onNavigate }) {
     [items, selectedIds]
   );
 
-  const handlePrefillRestock = (rows) => {
-    const prefillItems = rows
-      .filter((r) => r.suggested_reorder_qty > 0)
-      .map((r) => ({
-        product_id: r.product_id,
-        quantity: r.suggested_reorder_qty,
-        note: `Forecast: ${r.daily_velocity}/day, cover ${r.days_of_cover ?? '—'}d`,
-      }));
-    if (!prefillItems.length) return;
-    if (typeof onNavigate === 'function') {
-      onNavigate('restock', {
-        prefillItems,
-        locationId: locationId ? Number(locationId) : undefined,
-        notes: `Generated from Demand Forecast (${lookbackDays}d lookback, ${leadTimeDays}d lead, ${safetyDays}d safety).`,
+  // One click: the server recomputes each suggested quantity and creates the restock order.
+  const handleCreateRestock = async (rows) => {
+    const picked = rows.filter((r) => r.suggested_reorder_qty > 0);
+    if (!picked.length) return;
+    if (!locationId) {
+      setNotice({ kind: 'warn', text: 'Choose a branch in "Branch Scope" first, so the order knows where the goods are going.' });
+      return;
+    }
+    const warehouse = locations.find((l) => l.kind === 'WAREHOUSE' && String(l.id) !== String(locationId));
+    setCreating(true);
+    setNotice(null);
+    try {
+      const res = await swApi.post('/forecast/restock-order', {
+        location_id: Number(locationId),
+        source_location_id: warehouse ? warehouse.id : null,
+        product_ids: picked.map((r) => r.product_id),
+        lookback_days: lookbackDays,
+        lead_time_days: leadTimeDays,
+        safety_stock_days: safetyDays,
       });
+      const skipped = res.skipped_products?.length
+        ? ` (${res.skipped_products.length} item(s) no longer needed were left out)`
+        : '';
+      setNotice({
+        kind: 'ok',
+        text: `Restock order ${res.order.order_number} created with ${res.order.items.length} item(s)${skipped}.`,
+        showOrders: true,
+      });
+      setSelectedIds(new Set());
+      await loadForecast();
+    } catch (err) {
+      setNotice({ kind: 'bad', text: err.message });
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -186,20 +211,36 @@ export default function DemandForecastPage({ onNavigate }) {
         <div>
           <h1>Demand Forecast & Reorder Suggestions</h1>
           <p className="swf-subtitle">
-            Weighted moving-average velocity from completed POS sales, net of committed incoming restock orders.
+            Weighted moving-average velocity from completed POS sales, with next-30-day demand and reorder quantities net of incoming restock orders.
           </p>
         </div>
         <button
           type="button"
           className="swf-btn swf-btn-primary"
-          disabled={selectedReorderItems.length === 0}
-          onClick={() => handlePrefillRestock(selectedReorderItems)}
+          disabled={selectedReorderItems.length === 0 || creating || !canCreateOrder}
+          title={canCreateOrder ? undefined : 'Your role cannot create restock orders'}
+          onClick={() => handleCreateRestock(selectedReorderItems)}
         >
-          Create Restock Order ({selectedReorderItems.length})
+          {creating ? 'Creating…' : `Create Restock Order (${selectedReorderItems.length})`}
         </button>
       </div>
 
       {error && <div className="swf-banner swf-banner-bad">{error}</div>}
+      {notice && (
+        <div className={`swf-banner swf-banner-${notice.kind}`}>
+          <span>{notice.text}</span>
+          <span style={{ display: 'flex', gap: 6 }}>
+            {notice.showOrders && typeof onNavigate === 'function' && (
+              <button type="button" className="swf-btn swf-btn-sm" onClick={() => onNavigate('restock')}>
+                View orders
+              </button>
+            )}
+            <button type="button" className="swf-btn swf-btn-sm" onClick={() => setNotice(null)}>
+              Dismiss
+            </button>
+          </span>
+        </div>
+      )}
       {summary && !summary.has_sales_data && (
         <div className="swf-banner swf-banner-info">
           No completed POS sales found in this {lookbackDays}-day window yet — suggestions currently fall back to each product's manual reorder level. Complete POS sales or run <code>python -m app.database.seed_sales_demo</code> in <code>backend/</code>.
@@ -358,6 +399,7 @@ export default function DemandForecastPage({ onNavigate }) {
                   <th className="swf-num">Stock</th>
                   <th className="swf-num">Incoming</th>
                   <th className="swf-num">Velocity/d</th>
+                  <th className="swf-num">Next 30d demand</th>
                   <th className="swf-num">Cover</th>
                   <th>Est. Stockout</th>
                   <th className="swf-num">Suggest Qty</th>
@@ -405,16 +447,18 @@ export default function DemandForecastPage({ onNavigate }) {
                         )}
                       </td>
                       <td className="swf-num">{r.daily_velocity.toFixed(2)}</td>
+                      <td className="swf-num" style={{ fontWeight: 600 }}>{r.forecast_next_30d}</td>
                       <td className="swf-num">{r.days_of_cover != null ? `${r.days_of_cover}d` : '—'}</td>
                       <td>{r.projected_stockout_date ? fmtDate(r.projected_stockout_date) : '—'}</td>
                       <td className="swf-num" style={{ fontWeight: 700 }}>{r.suggested_reorder_qty}</td>
                       <td className="swf-num">{money(r.estimated_reorder_cost)}</td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        {r.suggested_reorder_qty > 0 && (
+                        {r.suggested_reorder_qty > 0 && canCreateOrder && (
                           <button
                             type="button"
                             className="swf-btn swf-btn-sm"
-                            onClick={() => handlePrefillRestock([r])}
+                            disabled={creating}
+                            onClick={() => handleCreateRestock([r])}
                           >
                             Restock
                           </button>
