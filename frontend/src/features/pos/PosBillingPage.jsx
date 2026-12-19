@@ -3,37 +3,70 @@ import {
   fmtDateTime,
   money,
   openPrintableHtml,
-  readCurrentUser,
   swApi,
-} from '../shared/swApi';
-import '../shared/swFeatures.css';
+} from '../features/shared/swApi';
+import { useCurrentUser } from '../features/shared/useCurrentUser';
+import '../features/shared/swFeatures.css';
 
 const PAYMENT_OPTIONS = ['CASH', 'CARD', 'MOBILE'];
+const BILLS_KEY = 'stockwise.pos.bills.v1';
+
+// ---------------------------------------------------------------------------
+// Open bills (several at once). They are kept per branch and saved in the browser,
+// so a refresh or a closed tab does not lose a half-built bill.
+// ---------------------------------------------------------------------------
+function makeBill(number) {
+  return {
+    id: `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    label: `Bill ${number}`,
+    cart: [],
+    discountType: 'NONE',
+    discountValue: '0',
+    payments: [{ method: 'CASH', amount: '', reference: '' }],
+    customerName: '',
+    customerPhone: '',
+    customerEmail: '',
+    sendEmail: false,
+    notes: '',
+  };
+}
+
+function loadBillStore() {
+  try {
+    const raw = localStorage.getItem(BILLS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore corrupt or unavailable storage
+  }
+  return {};
+}
+
+function saveBillStore(store) {
+  try {
+    localStorage.setItem(BILLS_KEY, JSON.stringify(store));
+  } catch {
+    // storage full or blocked: the bills simply stay in memory
+  }
+}
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 export default function PosBillingPage({ user: propUser }) {
-  const user = propUser || readCurrentUser() || {};
-  const role = (user.role || '').toUpperCase();
+  const { role, ready } = useCurrentUser(propUser);
   const canSell = ['OWNER', 'SHOP_MANAGER', 'CASHIER'].includes(role);
   const canVoid = ['OWNER', 'SHOP_MANAGER'].includes(role);
 
-  const [tab, setTab] = useState(canSell ? 'terminal' : 'history');
+  const [tab, setTab] = useState('history');
   const [config, setConfig] = useState(null);
   const [locationId, setLocationId] = useState('');
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [cart, setCart] = useState([]);
-
-  // Pricing & payment state
-  const [discountType, setDiscountType] = useState('NONE');
-  const [discountValue, setDiscountValue] = useState('0');
-  const [vatRate, setVatRate] = useState('0');
-  const [payments, setPayments] = useState([{ method: 'CASH', amount: '', reference: '' }]);
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [customerEmail, setCustomerEmail] = useState('');
-  const [sendEmail, setSendEmail] = useState(false);
-  const [notes, setNotes] = useState('');
+  const [billStore, setBillStore] = useState(loadBillStore);
 
   // History & summary state
   const [sales, setSales] = useState([]);
@@ -55,6 +88,12 @@ export default function PosBillingPage({ user: propUser }) {
     setFeedback({ kind, text });
   }, []);
 
+  // Open on the checkout screen once we know the signed-in role allows selling.
+  useEffect(() => {
+    if (ready && canSell) setTab('terminal');
+  }, [ready, canSell]);
+
+  // ------------------------------------------------------------------ config
   useEffect(() => {
     let active = true;
     swApi
@@ -62,10 +101,8 @@ export default function PosBillingPage({ user: propUser }) {
       .then((cfg) => {
         if (!active) return;
         setConfig(cfg);
-        setVatRate(String(cfg.vat_default_percent ?? 0));
         const preferred =
-          (cfg.locations || []).find((l) => l.kind === 'SHOP') ||
-          (cfg.locations || [])[0];
+          (cfg.locations || []).find((l) => l.kind === 'SHOP') || (cfg.locations || [])[0];
         if (preferred) setLocationId(String(preferred.id));
       })
       .catch((err) => active && showBanner('bad', err.message));
@@ -74,6 +111,105 @@ export default function PosBillingPage({ user: propUser }) {
     };
   }, [showBanner]);
 
+  // VAT comes from the server and cannot be edited at the till.
+  const vatRate = Math.max(0, Math.min(100, Number(config?.vat_default_percent) || 0));
+  const maxCashierDiscount = Number(config?.cashier_max_discount_percent) || 0;
+
+  // ------------------------------------------------------------- open bills
+  useEffect(() => {
+    saveBillStore(billStore);
+  }, [billStore]);
+
+  // Make sure the selected branch always has at least one open bill.
+  useEffect(() => {
+    if (!locationId) return;
+    setBillStore((prev) => {
+      const slot = prev[locationId];
+      if (slot && slot.bills && slot.bills.length) return prev;
+      const first = makeBill(1);
+      return { ...prev, [locationId]: { bills: [first], activeId: first.id, counter: 1 } };
+    });
+  }, [locationId]);
+
+  const slot = billStore[locationId];
+  const bills = slot?.bills || [];
+  const activeBill = bills.find((b) => b.id === slot?.activeId) || bills[0] || null;
+  const cart = activeBill?.cart || [];
+
+  const patchBill = useCallback(
+    (billId, patch) => {
+      setBillStore((prev) => {
+        const current = prev[locationId];
+        if (!current) return prev;
+        return {
+          ...prev,
+          [locationId]: {
+            ...current,
+            bills: current.bills.map((b) =>
+              b.id === billId ? { ...b, ...(typeof patch === 'function' ? patch(b) : patch) } : b
+            ),
+          },
+        };
+      });
+    },
+    [locationId]
+  );
+
+  const patchActive = (patch) => {
+    if (activeBill) patchBill(activeBill.id, patch);
+  };
+
+  const addBill = () => {
+    setBillStore((prev) => {
+      const current = prev[locationId] || { bills: [], counter: 0 };
+      const counter = (current.counter || current.bills.length) + 1;
+      const bill = makeBill(counter);
+      return {
+        ...prev,
+        [locationId]: { bills: [...current.bills, bill], activeId: bill.id, counter },
+      };
+    });
+  };
+
+  const switchBill = (billId) => {
+    setBillStore((prev) => ({
+      ...prev,
+      [locationId]: { ...prev[locationId], activeId: billId },
+    }));
+  };
+
+  const closeBill = (billId, { force = false } = {}) => {
+    const target = bills.find((b) => b.id === billId);
+    if (
+      !force &&
+      target &&
+      target.cart.length > 0 &&
+      !window.confirm(`Discard ${target.label} and its ${target.cart.length} item line(s)?`)
+    ) {
+      return;
+    }
+    setBillStore((prev) => {
+      const current = prev[locationId];
+      if (!current) return prev;
+      let remaining = current.bills.filter((b) => b.id !== billId);
+      let counter = current.counter || current.bills.length;
+      if (remaining.length === 0) {
+        counter += 1;
+        remaining = [makeBill(counter)];
+      }
+      const stillActive = remaining.some((b) => b.id === current.activeId);
+      return {
+        ...prev,
+        [locationId]: {
+          bills: remaining,
+          counter,
+          activeId: stillActive ? current.activeId : remaining[remaining.length - 1].id,
+        },
+      };
+    });
+  };
+
+  // ---------------------------------------------------------------- products
   const loadProducts = useCallback(async () => {
     if (!locationId) return;
     try {
@@ -117,6 +253,37 @@ export default function PosBillingPage({ user: propUser }) {
     loadHistory();
   }, [loadHistory]);
 
+  // Keep the stock and price shown in every open bill current when products reload.
+  useEffect(() => {
+    if (!products.length || !locationId) return;
+    const latest = new Map(products.map((p) => [p.id, p]));
+    setBillStore((prev) => {
+      const current = prev[locationId];
+      if (!current) return prev;
+      let changed = false;
+      const nextBills = current.bills.map((bill) => ({
+        ...bill,
+        cart: bill.cart.map((line) => {
+          const fresh = latest.get(line.product.id);
+          if (
+            fresh &&
+            (fresh.location_stock !== line.product.location_stock ||
+              fresh.selling_price !== line.product.selling_price)
+          ) {
+            changed = true;
+            return {
+              ...line,
+              product: fresh,
+              quantity: Math.min(line.quantity, Math.max(1, fresh.location_stock)),
+            };
+          }
+          return line;
+        }),
+      }));
+      return changed ? { ...prev, [locationId]: { ...current, bills: nextBills } } : prev;
+    });
+  }, [products, locationId]);
+
   const categories = useMemo(() => {
     const names = new Set();
     products.forEach((p) => p.category_name && names.add(p.category_name));
@@ -128,103 +295,170 @@ export default function PosBillingPage({ user: propUser }) {
     return products.filter((p) => p.category_name === categoryFilter);
   }, [products, categoryFilter]);
 
+  const suggestions = useMemo(
+    () => (search.trim() ? products.slice(0, 6) : []),
+    [products, search]
+  );
+
+  // -------------------------------------------------------------------- cart
   const addToCart = (product) => {
-    if (!canSell) return;
-    setCart((prev) => {
-      const existing = prev.find((line) => line.product.id === product.id);
-      if (existing) {
-        if (existing.quantity >= product.location_stock) {
-          showBanner('warn', `Only ${product.location_stock} unit(s) of ${product.name} in stock at this branch.`);
-          return prev;
-        }
-        return prev.map((line) =>
-          line.product.id === product.id
-            ? { ...line, quantity: line.quantity + 1 }
-            : line
-        );
+    if (!canSell || !activeBill) return;
+    const existing = cart.find((line) => line.product.id === product.id);
+    if (existing) {
+      if (existing.quantity >= product.location_stock) {
+        showBanner('warn', `Only ${product.location_stock} unit(s) of ${product.name} in stock at this branch.`);
+        return;
       }
-      if (product.location_stock <= 0) {
-        showBanner('warn', `${product.name} is out of stock at this branch.`);
-        return prev;
-      }
-      return [...prev, { product, quantity: 1, line_discount: '0' }];
-    });
+      patchActive((b) => ({
+        cart: b.cart.map((line) =>
+          line.product.id === product.id ? { ...line, quantity: line.quantity + 1 } : line
+        ),
+      }));
+      return;
+    }
+    if (product.location_stock <= 0) {
+      showBanner('warn', `${product.name} is out of stock at this branch.`);
+      return;
+    }
+    patchActive((b) => ({ cart: [...b.cart, { product, quantity: 1, line_discount: '0' }] }));
   };
 
   const updateCartQty = (productId, rawVal) => {
     const qty = Math.max(0, Math.floor(Number(rawVal) || 0));
-    setCart((prev) => {
-      if (qty === 0) return prev.filter((line) => line.product.id !== productId);
-      return prev.map((line) => {
-        if (line.product.id !== productId) return line;
-        const capped = Math.min(qty, Math.max(1, line.product.location_stock));
-        return { ...line, quantity: capped };
-      });
+    patchActive((b) => {
+      if (qty === 0) return { cart: b.cart.filter((line) => line.product.id !== productId) };
+      return {
+        cart: b.cart.map((line) => {
+          if (line.product.id !== productId) return line;
+          const capped = Math.min(qty, Math.max(1, line.product.location_stock));
+          return { ...line, quantity: capped };
+        }),
+      };
     });
   };
 
   const updateLineDiscount = (productId, val) => {
-    setCart((prev) =>
-      prev.map((line) =>
+    patchActive((b) => ({
+      cart: b.cart.map((line) =>
         line.product.id === productId ? { ...line, line_discount: val } : line
-      )
-    );
+      ),
+    }));
   };
 
+  // Enter on a scanned/typed SKU or barcode adds that product straight to the bill.
+  const handleSearchKeyDown = async (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const term = search.trim();
+    if (!term || !canSell) return;
+    try {
+      const list = await swApi.get('/sales/products', { location_id: locationId, search: term });
+      const lower = term.toLowerCase();
+      const exact = (list || []).filter((p) =>
+        [p.sku, p.barcode].some((code) => code && String(code).toLowerCase() === lower)
+      );
+      const pick = exact.length === 1 ? exact[0] : (list || []).length === 1 ? list[0] : null;
+      if (pick) {
+        addToCart(pick);
+        setSearch('');
+      } else if ((list || []).length === 0) {
+        showBanner('warn', `No product found for "${term}".`);
+      } else {
+        showBanner('info', 'Several products match. Click the one you want from the list.');
+      }
+    } catch (err) {
+      showBanner('bad', err.message);
+    }
+  };
+
+  // ------------------------------------------------------------------ totals
+  const discountType = activeBill?.discountType || 'NONE';
+  const discountValue = activeBill?.discountValue ?? '0';
+  const payments = activeBill?.payments || [{ method: 'CASH', amount: '', reference: '' }];
+
   const totals = useMemo(() => {
-    const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-    const subtotal = round2(
-      cart.reduce((acc, line) => {
-        const gross = line.product.selling_price * line.quantity;
-        const disc = Math.min(gross, Math.max(0, Number(line.line_discount) || 0));
-        return acc + (gross - disc);
-      }, 0)
-    );
+    const gross = cart.reduce((acc, line) => acc + line.product.selling_price * line.quantity, 0);
+    const lineDiscounts = cart.reduce((acc, line) => {
+      const lineGross = line.product.selling_price * line.quantity;
+      return acc + Math.min(lineGross, Math.max(0, Number(line.line_discount) || 0));
+    }, 0);
+    const subtotal = round2(gross - lineDiscounts);
     const dv = Math.max(0, Number(discountValue) || 0);
     let discountAmount = 0;
     if (discountType === 'AMOUNT') discountAmount = Math.min(subtotal, round2(dv));
     if (discountType === 'PERCENT') discountAmount = round2(subtotal * (Math.min(100, dv) / 100));
     const taxable = Math.max(0, round2(subtotal - discountAmount));
-    const vr = Math.max(0, Math.min(100, Number(vatRate) || 0));
-    const vatAmount = round2(taxable * (vr / 100));
+    const vatAmount = round2(taxable * (vatRate / 100));
     const total = round2(taxable + vatAmount);
     const paid = round2(payments.reduce((acc, p) => acc + Math.max(0, Number(p.amount) || 0), 0));
     const effectivePaid = paid === 0 && payments.length === 1 && !payments[0].amount ? total : paid;
+    const cashPaid = round2(
+      payments
+        .filter((p) => p.method === 'CASH')
+        .reduce((acc, p) => acc + Math.max(0, Number(p.amount) || (payments.length === 1 && !p.amount ? total : 0)), 0)
+    );
     const change = Math.max(0, round2(effectivePaid - total));
     const due = Math.max(0, round2(total - effectivePaid));
-    return { subtotal, discountAmount, taxable, vatRate: vr, vatAmount, total, paid: effectivePaid, change, due };
+    const discountPct = gross > 0 ? ((lineDiscounts + discountAmount) / gross) * 100 : 0;
+    return {
+      subtotal,
+      discountAmount,
+      taxable,
+      vatAmount,
+      total,
+      paid: effectivePaid,
+      cashPaid,
+      change,
+      due,
+      discountPct,
+    };
   }, [cart, discountType, discountValue, vatRate, payments]);
 
+  const overCashierLimit = role === 'CASHIER' && totals.discountPct > maxCashierDiscount + 0.0001;
+  const changeExceedsCash = totals.change > totals.cashPaid + 0.0001;
+
   const setPaymentRow = (idx, field, val) => {
-    setPayments((prev) =>
-      prev.map((p, i) => (i === idx ? { ...p, [field]: val } : p))
-    );
+    patchActive((b) => ({
+      payments: b.payments.map((p, i) => (i === idx ? { ...p, [field]: val } : p)),
+    }));
   };
 
   const addPaymentSplit = () => {
-    setPayments((prev) => [...prev, { method: 'MOBILE', amount: '', reference: '' }]);
+    patchActive((b) => ({
+      payments: [...b.payments, { method: 'MOBILE', amount: '', reference: '' }],
+    }));
   };
 
   const removePaymentSplit = (idx) => {
-    setPayments((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
+    patchActive((b) => ({
+      payments: b.payments.length <= 1 ? b.payments : b.payments.filter((_, i) => i !== idx),
+    }));
   };
 
   const handleLocationChange = (newId) => {
-    if (cart.length > 0) {
-      setCart([]);
-      showBanner('info', 'Cart cleared because the branch changed.');
-    }
+    // Each branch keeps its own open bills, so nothing is thrown away when switching.
+    setSearch('');
+    setCategoryFilter('ALL');
     setLocationId(newId);
   };
 
+  // ---------------------------------------------------------------- checkout
   const handleCheckout = async (e) => {
     e.preventDefault();
-    if (!cart.length) {
+    if (!activeBill || !cart.length) {
       showBanner('warn', 'Add at least one item to the cart.');
       return;
     }
-    if (sendEmail && !customerEmail.trim()) {
+    if (activeBill.sendEmail && !activeBill.customerEmail.trim()) {
       showBanner('warn', 'Enter a customer email address to email the receipt.');
+      return;
+    }
+    if (overCashierLimit) {
+      showBanner('warn', `Cashiers can give at most ${maxCashierDiscount}% discount. Ask a shop manager.`);
+      return;
+    }
+    if (changeExceedsCash) {
+      showBanner('warn', 'Change cannot be more than the cash tendered. Lower the card/mobile amount.');
       return;
     }
     const normalizedPayments = payments.map((p) => ({
@@ -247,27 +481,16 @@ export default function PosBillingPage({ user: propUser }) {
           line_discount: Math.max(0, Number(line.line_discount) || 0),
         })),
         payments: normalizedPayments,
-        discount_type: discountType,
-        discount_value: Math.max(0, Number(discountValue) || 0),
-        vat_rate: Math.max(0, Number(vatRate) || 0),
-        customer_name: customerName.trim() || null,
-        customer_phone: customerPhone.trim() || null,
-        customer_email: customerEmail.trim() || null,
-        send_email_receipt: sendEmail,
-        notes: notes.trim() || null,
+        discount_type: activeBill.discountType,
+        discount_value: Math.max(0, Number(activeBill.discountValue) || 0),
+        customer_name: activeBill.customerName.trim() || null,
+        customer_phone: activeBill.customerPhone.trim() || null,
+        customer_email: activeBill.customerEmail.trim() || null,
+        send_email_receipt: activeBill.sendEmail,
+        notes: activeBill.notes.trim() || null,
       });
 
-      const rec = await swApi.get(`/sales/${created.id}/receipt`);
-      setReceiptData(rec);
-      setCart([]);
-      setDiscountType('NONE');
-      setDiscountValue('0');
-      setPayments([{ method: 'CASH', amount: '', reference: '' }]);
-      setCustomerName('');
-      setCustomerPhone('');
-      setCustomerEmail('');
-      setSendEmail(false);
-      setNotes('');
+      closeBill(activeBill.id, { force: true });
 
       let msg = `Sale ${created.invoice_number} completed (${money(created.total_amount)}).`;
       if (created.email_status === 'SENT') msg += ' Receipt emailed.';
@@ -278,6 +501,12 @@ export default function PosBillingPage({ user: propUser }) {
         msg += ` Email failed: ${created.email_error || 'check SMTP settings'}.`;
       }
       showBanner('ok', msg);
+
+      try {
+        setReceiptData(await swApi.get(`/sales/${created.id}/receipt`));
+      } catch {
+        // the sale is saved; the receipt can be opened from Sales History
+      }
       await Promise.all([loadProducts(), loadHistory()]);
     } catch (err) {
       showBanner('bad', err.message);
@@ -297,16 +526,10 @@ export default function PosBillingPage({ user: propUser }) {
 
   const handlePrintServerHtml = async (saleId) => {
     try {
-      const token = localStorage.getItem('stockwise.token');
-      const base = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
-      const res = await fetch(`${base}/sales/${saleId}/receipt?format=html`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error('Could not load printable receipt.');
-      const html = await res.text();
+      const html = await swApi.getText(`/sales/${saleId}/receipt`, { format: 'html' });
       openPrintableHtml(html);
     } catch (err) {
-      showBanner('bad', err.message);
+      showBanner('bad', err.message || 'Could not load printable receipt.');
     }
   };
 
@@ -351,13 +574,15 @@ export default function PosBillingPage({ user: propUser }) {
     }
   };
 
+  const showTerminal = tab === 'terminal' && canSell;
+
   return (
     <div className="swf-page">
       <div className="swf-header swf-no-print">
         <div>
           <h1>POS Billing</h1>
           <p className="swf-subtitle">
-            Fast branch checkout, live stock deduction, configurable VAT & printable receipts in ৳.
+            Fast branch checkout, live stock deduction, automatic VAT & printable receipts in ৳.
           </p>
         </div>
         <div className="swf-toolbar">
@@ -432,19 +657,49 @@ export default function PosBillingPage({ user: propUser }) {
         </div>
       )}
 
-      {tab === 'terminal' && canSell && (
+      {showTerminal && (
         <div className="swf-pos-grid swf-no-print">
           {/* Product Picker */}
           <div className="swf-card">
             <div className="swf-toolbar">
-              <input
-                type="search"
-                className="swf-input"
-                style={{ flex: 1, minWidth: 200 }}
-                placeholder="Search products by name or SKU..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+              <div className="swf-search-wrap">
+                <input
+                  type="search"
+                  className="swf-input"
+                  style={{ width: '100%' }}
+                  placeholder="Search by name, SKU or barcode — press Enter to add an exact code"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setTimeout(() => setSearchFocused(false), 120)}
+                  autoComplete="off"
+                />
+                {searchFocused && suggestions.length > 0 && (
+                  <div className="swf-suggest" role="listbox">
+                    {suggestions.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        disabled={p.location_stock <= 0}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          addToCart(p);
+                          setSearch('');
+                        }}
+                      >
+                        <span>
+                          <strong>{p.name}</strong>{' '}
+                          <span className="swf-muted" style={{ fontSize: '0.76rem' }}>{p.sku}</span>
+                        </span>
+                        <span className="swf-muted" style={{ fontSize: '0.8rem' }}>
+                          {p.location_stock > 0 ? `${p.location_stock} · ${money(p.selling_price)}` : 'Out of stock'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="swf-chips" style={{ marginTop: 10 }}>
               {categories.map((cat) => (
@@ -505,13 +760,49 @@ export default function PosBillingPage({ user: propUser }) {
 
           {/* Cart & Checkout */}
           <form className="swf-card" onSubmit={handleCheckout}>
+            <div className="swf-bill-tabs">
+              {bills.map((bill) => (
+                <div
+                  key={bill.id}
+                  role="button"
+                  tabIndex={0}
+                  className={`swf-bill-tab ${bill.id === activeBill?.id ? 'active' : ''}`}
+                  onClick={() => switchBill(bill.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      switchBill(bill.id);
+                    }
+                  }}
+                >
+                  <span>{bill.label}{bill.cart.length > 0 ? ` (${bill.cart.length})` : ''}</span>
+                  <button
+                    type="button"
+                    className="swf-bill-close"
+                    aria-label={`Close ${bill.label}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeBill(bill.id);
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <button type="button" className="swf-btn swf-btn-sm" onClick={addBill}>
+                + New bill
+              </button>
+            </div>
+
             <div className="swf-row-between" style={{ marginBottom: 10 }}>
-              <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Current Bill ({cart.length})</h2>
+              <h2 style={{ margin: 0, fontSize: '1.08rem' }}>
+                {activeBill?.label || 'Current Bill'} ({cart.length})
+              </h2>
               {cart.length > 0 && (
                 <button
                   type="button"
                   className="swf-btn swf-btn-sm"
-                  onClick={() => setCart([])}
+                  onClick={() => patchActive({ cart: [] })}
                 >
                   Clear
                 </button>
@@ -519,7 +810,7 @@ export default function PosBillingPage({ user: propUser }) {
             </div>
 
             {cart.length === 0 ? (
-              <div className="swf-empty">Click products on the left to build a bill.</div>
+              <div className="swf-empty">Click products on the left, or scan a code and press Enter.</div>
             ) : (
               <div className="swf-table-wrap">
                 <table className="swf-table">
@@ -601,45 +892,38 @@ export default function PosBillingPage({ user: propUser }) {
 
             <hr style={{ border: 'none', borderTop: '1px solid var(--swf-border)', margin: '12px 0' }} />
 
-            <div className="swf-grid-2">
-              <label className="swf-field">
-                Order Discount
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <select
-                    className="swf-select"
-                    value={discountType}
-                    onChange={(e) => setDiscountType(e.target.value)}
-                  >
-                    <option value="NONE">None</option>
-                    <option value="AMOUNT">৳ Amount</option>
-                    <option value="PERCENT">% Percent</option>
-                  </select>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    className="swf-input"
-                    style={{ width: '100%' }}
-                    disabled={discountType === 'NONE'}
-                    value={discountValue}
-                    onChange={(e) => setDiscountValue(e.target.value)}
-                  />
-                </div>
-              </label>
-
-              <label className="swf-field">
-                VAT (%)
+            <label className="swf-field">
+              Order Discount
+              <div style={{ display: 'flex', gap: 6 }}>
+                <select
+                  className="swf-select"
+                  value={discountType}
+                  onChange={(e) => patchActive({ discountType: e.target.value })}
+                >
+                  <option value="NONE">None</option>
+                  <option value="AMOUNT">৳ Amount</option>
+                  <option value="PERCENT">% Percent</option>
+                </select>
                 <input
                   type="number"
                   min="0"
-                  max="100"
                   step="0.01"
                   className="swf-input"
-                  value={vatRate}
-                  onChange={(e) => setVatRate(e.target.value)}
+                  style={{ width: '100%' }}
+                  disabled={discountType === 'NONE'}
+                  value={discountValue}
+                  onChange={(e) => patchActive({ discountValue: e.target.value })}
                 />
-              </label>
-            </div>
+              </div>
+            </label>
+            {role === 'CASHIER' && (
+              <div
+                className="swf-muted"
+                style={{ fontSize: '0.76rem', marginTop: 4, color: overCashierLimit ? 'var(--swf-bad)' : undefined }}
+              >
+                Cashier discount limit: {maxCashierDiscount}% of the bill (now {totals.discountPct.toFixed(1)}%).
+              </div>
+            )}
 
             {/* Totals box */}
             <div
@@ -665,7 +949,7 @@ export default function PosBillingPage({ user: propUser }) {
                 </div>
               )}
               <div className="swf-row-between">
-                <span className="swf-muted">VAT ({totals.vatRate}%)</span>
+                <span className="swf-muted">VAT ({vatRate}%) — added automatically</span>
                 <span>{money(totals.vatAmount)}</span>
               </div>
               <div
@@ -731,10 +1015,15 @@ export default function PosBillingPage({ user: propUser }) {
                 <span className="swf-muted">
                   Tendered: {money(totals.paid)}
                 </span>
-                <strong style={{ color: totals.due > 0 ? 'var(--swf-bad)' : 'var(--swf-ok)' }}>
+                <strong style={{ color: totals.due > 0 || changeExceedsCash ? 'var(--swf-bad)' : 'var(--swf-ok)' }}>
                   {totals.due > 0 ? `Short: ${money(totals.due)}` : `Change: ${money(totals.change)}`}
                 </strong>
               </div>
+              {changeExceedsCash && (
+                <div className="swf-banner swf-banner-warn" style={{ marginTop: 6 }}>
+                  Change is more than the cash tendered. Lower the card/mobile amount.
+                </div>
+              )}
             </div>
 
             {/* Customer (optional) */}
@@ -743,8 +1032,8 @@ export default function PosBillingPage({ user: propUser }) {
                 Customer Name (optional)
                 <input
                   className="swf-input"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
+                  value={activeBill?.customerName || ''}
+                  onChange={(e) => patchActive({ customerName: e.target.value })}
                   placeholder="Walk-in Customer"
                 />
               </label>
@@ -752,8 +1041,8 @@ export default function PosBillingPage({ user: propUser }) {
                 Phone (optional)
                 <input
                   className="swf-input"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  value={activeBill?.customerPhone || ''}
+                  onChange={(e) => patchActive({ customerPhone: e.target.value })}
                   placeholder="01XXXXXXXXX"
                 />
               </label>
@@ -763,16 +1052,16 @@ export default function PosBillingPage({ user: propUser }) {
               <input
                 type="email"
                 className="swf-input"
-                value={customerEmail}
-                onChange={(e) => setCustomerEmail(e.target.value)}
+                value={activeBill?.customerEmail || ''}
+                onChange={(e) => patchActive({ customerEmail: e.target.value })}
                 placeholder="customer@example.com"
               />
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: '0.83rem' }}>
               <input
                 type="checkbox"
-                checked={sendEmail}
-                onChange={(e) => setSendEmail(e.target.checked)}
+                checked={Boolean(activeBill?.sendEmail)}
+                onChange={(e) => patchActive({ sendEmail: e.target.checked })}
               />
               Email receipt after checkout {!config?.smtp_configured && '(SMTP not set — safely skipped)'}
             </label>
@@ -781,7 +1070,7 @@ export default function PosBillingPage({ user: propUser }) {
               type="submit"
               className="swf-btn swf-btn-primary"
               style={{ width: '100%', marginTop: 14, padding: '11px 16px', fontSize: '0.96rem' }}
-              disabled={busy || cart.length === 0}
+              disabled={busy || cart.length === 0 || overCashierLimit || changeExceedsCash}
             >
               {busy ? 'Processing…' : `Complete Sale · ${money(totals.total)}`}
             </button>
