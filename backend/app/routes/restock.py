@@ -76,6 +76,9 @@ def update_status(
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(*RESTOCK_RECEIVERS, action="update restock order status")),
 ):
+    # The controller checks the role for the specific target status (approve / order /
+    # dispatch / cancel need more than "receive"), so a shop manager cannot approve
+    # or dispatch their own order through this endpoint.
     return RestockOrderController(db).update_status(order_id, payload, user)
 
 

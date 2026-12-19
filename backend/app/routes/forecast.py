@@ -1,12 +1,13 @@
 """FastAPI router for Demand Forecasting & Reorder Suggestions (/api/forecast)."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.controllers.forecast_controller import ForecastController
-from app.core.permissions import FORECAST_VIEWERS, require_roles
+from app.core.permissions import FORECAST_VIEWERS, RESTOCK_REQUESTERS, require_roles
 from app.database.session import get_db
 from app.models.user import User
+from app.schemas.forecast import ForecastRestockRequest
 
 router = APIRouter(prefix="/forecast", tags=["Demand Forecast"])
 
@@ -32,6 +33,18 @@ def get_forecast(
         search=search,
         only_reorder=only_reorder,
     )
+
+
+@router.post("/restock-order", status_code=status.HTTP_201_CREATED)
+def create_restock_order(
+    payload: ForecastRestockRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(
+        require_roles(*RESTOCK_REQUESTERS, action="create restock orders from forecasts")
+    ),
+):
+    """One click: turn the suggested reorder quantities into a PENDING restock order."""
+    return ForecastController(db).create_restock_order(payload, user)
 
 
 @router.get("/products/{product_id}")

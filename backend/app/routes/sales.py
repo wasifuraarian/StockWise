@@ -23,6 +23,15 @@ def pos_config(
     return SaleController(db).config()
 
 
+@router.get("/me")
+def current_user_info(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*POS_VIEWERS, action="access the shop screens")),
+):
+    """Who is signed in and with which role (the pages use this to show the right buttons)."""
+    return SaleController(db).me(user)
+
+
 @router.get("/products")
 def pos_products(
     location_id: int | None = Query(default=None, gt=0),
