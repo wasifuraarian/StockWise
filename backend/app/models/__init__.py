@@ -8,6 +8,13 @@ from app.models.restock import RestockItem, RestockOrder
 from app.models.stock import StockCount
 from app.models.user import User
 
+from app.models.purchase_order import (
+    GoodsReceipt,
+    GoodsReceiptItem,
+    PurchaseOrder,
+    PurchaseOrderItem,
+)
+
 __all__ = [
     "Alert",
     "Brand",
@@ -20,4 +27,8 @@ __all__ = [
     "Vehicle",
     "RestockOrder",
     "RestockItem",
+    "PurchaseOrder",
+    "PurchaseOrderItem",
+    "GoodsReceipt",
+    "GoodsReceiptItem",
 ]
