@@ -31,7 +31,9 @@ class Settings(BaseSettings):
     shop_name: str = "StockWise"
     shop_address: str = "Dhaka, Bangladesh"
     shop_phone: str = ""
-    vat_default_percent: float = 0.0
+    vat_default_percent: float = 15.0  # Bangladesh standard VAT; override with VAT_DEFAULT_PERCENT
+    # Cashiers may not give more than this share of the gross bill as discount (managers/owner are unlimited).
+    cashier_max_discount_percent: float = 10.0
     currency_symbol: str = "৳"
 
     # Optional SMTP settings for emailed receipts (skipped safely when smtp_host is empty).
