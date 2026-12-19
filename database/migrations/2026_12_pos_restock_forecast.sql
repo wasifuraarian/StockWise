@@ -142,6 +142,9 @@ CALL sw_add_column_if_missing('restock_items', 'received_quantity', 'INT NOT NUL
 DROP PROCEDURE IF EXISTS sw_add_column_if_missing;
 DROP PROCEDURE IF EXISTS sw_add_fk_if_missing;
 
+-- The new statuses (DISPATCHED, PARTIALLY_RECEIVED) must fit the status column even if it was an ENUM.
+ALTER TABLE restock_orders MODIFY `status` VARCHAR(20) NOT NULL DEFAULT 'PENDING';
+
 -- Backfill legacy rows safely
 UPDATE restock_orders ro
 JOIN locations l ON LOWER(TRIM(ro.shop_name)) = LOWER(TRIM(l.name))
