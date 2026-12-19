@@ -13,82 +13,36 @@ import math
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.controllers.restock_controller import RestockOrderController
 from app.core.exceptions import NotFoundError, ValidationError
-from app.models.location import Location, LocationStock
+from app.core.product_helpers import (
+    brand_name,
+    category_name,
+    location_qty_map,
+    query_active_products,
+    unit_symbol,
+)
+from app.models.location import Location
 from app.models.product import Product
-from app.models.restock import COMMITTED_RESTOCK_STATUSES, RestockOrder
+from app.models.restock import COMMITTED_RESTOCK_STATUSES, RestockItem, RestockOrder
 from app.models.sale import Sale
+from app.models.user import User
+from app.schemas.forecast import ForecastRestockRequest
+from app.schemas.restock import RestockItemCreate, RestockOrderCreate
 from app.views.forecast_view import render_forecast_response
 
 URGENCY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "OK": 3, "NO_DATA": 4}
 
-def _query_active_products(db: Session, search: str | None = None) -> list[Product]:
-    from sqlalchemy import or_, select
-    stmt = select(Product).where(Product.is_active.is_(True)).order_by(Product.name.asc())
-    if search and search.strip():
-        pat = f"%{search.strip()}%"
-        stmt = stmt.where(or_(Product.name.like(pat), Product.sku.like(pat)))
-    return list(db.scalars(stmt).all())
+def incoming_units(order: RestockOrder, item: RestockItem, *, company_wide: bool) -> int:
+    """Units this order line will still add to the stock being analysed.
 
-
-def _safe_location_qty_map(db: Session, location: Location, products: list[Product]) -> dict[int, int]:
-    from sqlalchemy import func, select
-    if not products:
-        return {}
-    if location.is_primary:
-        held_rows = db.execute(
-            select(LocationStock.product_id, func.coalesce(func.sum(LocationStock.quantity), 0))
-            .group_by(LocationStock.product_id)
-        ).all()
-        held_map = {pid: int(qty or 0) for pid, qty in held_rows}
-        return {p.id: max(0, int(p.stock_quantity or 0) - held_map.get(p.id, 0)) for p in products}
-    loc_rows = db.execute(
-        select(LocationStock.product_id, LocationStock.quantity)
-        .where(LocationStock.location_id == location.id)
-    ).all()
-    loc_map = {pid: int(qty or 0) for pid, qty in loc_rows}
-    return {p.id: loc_map.get(p.id, 0) for p in products}
-
-
-def _safe_unit_symbol(product: Product) -> str | None:
-    sym = getattr(product, "unit_symbol", None)
-    if sym:
-        return sym
-    unit = getattr(product, "unit", None)
-    return getattr(unit, "symbol", None) if unit else None
-
-
-def _safe_cat_name(product: Product) -> str | None:
-    name = getattr(product, "category_name", None)
-    if name:
-        return name
-    cat = getattr(product, "category", None)
-    return getattr(cat, "name", None) if cat else None
-
-
-def _safe_brand_name(product: Product) -> str | None:
-    name = getattr(product, "brand_name", None)
-    if name:
-        return name
-    br = getattr(product, "brand", None)
-    return getattr(br, "name", None) if br else None
-
-
-def _safe_expiry_info(product: Product) -> tuple[str | None, int | None]:
-    exp_status = getattr(product, "expiry_status", None)
-    days_left = getattr(product, "days_to_expiry", None)
-    if exp_status is not None or not getattr(product, "track_expiry", False):
-        return (exp_status, days_left)
-    exp_date = getattr(product, "expiry_date", None)
-    if exp_date is None:
-        return (None, None)
-    delta = (exp_date - date.today()).days
-    if delta < 0:
-        return ("EXPIRED", delta)
-    if delta <= 30:
-        return ("EXPIRING", delta)
-    return ("OK", delta)
-
+    In the company-wide view a warehouse->shop transfer only matters once the goods have
+    left the warehouse (dispatched but not yet received); before that the units are still
+    inside the company total, so counting them again would double-count.
+    """
+    if company_wide and order.source_location_id is not None:
+        return max(0, item.dispatched_quantity - item.received_quantity)
+    return item.outstanding_quantity
 
 
 def compute_product_forecast(
@@ -133,6 +87,7 @@ def compute_product_forecast(
 
     effective_stock = current_stock + incoming_committed
     cover_window = lead_time_days + safety_stock_days
+    forecast_next_30d = int(math.ceil(velocity * 30)) if velocity > 0 else 0
 
     if velocity > 0:
         days_of_cover = round(current_stock / velocity, 1)
@@ -172,6 +127,7 @@ def compute_product_forecast(
         "avg_daily_all": round(avg_all, 2),
         "avg_daily_7d": round(avg_recent, 2),
         "daily_velocity": round(velocity, 2),
+        "forecast_next_30d": forecast_next_30d,
         "trend_pct": trend_pct,
         "current_stock": current_stock,
         "incoming_committed": incoming_committed,
@@ -230,7 +186,7 @@ class ForecastController:
             if location is None or not location.is_active:
                 raise NotFoundError(f"Location #{location_id} was not found.")
 
-        products = _query_active_products(self.db, search=search)
+        products = query_active_products(self.db, search=search)
         today = date.today()
         dates = [today - timedelta(days=i) for i in range(lookback - 1, -1, -1)]
         date_index = {d: idx for idx, d in enumerate(dates)}
@@ -251,9 +207,10 @@ class ForecastController:
         open_orders = RestockOrder.open_orders(self.db, location_id=location_id)
         incoming_committed: dict[int, int] = defaultdict(int)
         pending_requested: dict[int, int] = defaultdict(int)
+        company_wide = location is None
         for order in open_orders:
             for item in order.items:
-                rem = item.outstanding_quantity
+                rem = incoming_units(order, item, company_wide=company_wide)
                 if rem <= 0:
                     continue
                 if order.status in COMMITTED_RESTOCK_STATUSES:
@@ -263,7 +220,7 @@ class ForecastController:
 
         # Current stock map.
         if location is not None:
-            stock_map = _safe_location_qty_map(self.db, location, products)
+            stock_map = location_qty_map(self.db, location, products)
         else:
             stock_map = {p.id: p.stock_quantity for p in products}
 
@@ -285,9 +242,9 @@ class ForecastController:
                 "product_id": product.id,
                 "sku": product.sku,
                 "name": product.name,
-                "category_name": _safe_cat_name(product),
-                "brand_name": _safe_brand_name(product),
-                "unit_symbol": _safe_unit_symbol(product),
+                "category_name": category_name(product),
+                "brand_name": brand_name(product),
+                "unit_symbol": unit_symbol(product),
                 "cost_price": float(Decimal(str(product.cost_price)).quantize(Decimal("0.01"))),
                 "selling_price": float(Decimal(str(product.selling_price)).quantize(Decimal("0.01"))),
                 "reorder_level": product.reorder_level,
@@ -371,6 +328,56 @@ class ForecastController:
                     "product": row,
                 }
         raise NotFoundError(f"Forecast for product #{product_id} was not found.")
+
+    def create_restock_order(self, payload: ForecastRestockRequest, user: User) -> dict:
+        """POST /api/forecast/restock-order - create a restock order from forecast suggestions.
+
+        The quantities are recomputed here from the same forecast settings, so the order
+        always matches what the page showed (and cannot be tampered with from the browser).
+        """
+        result = self.index(
+            location_id=payload.location_id,
+            lookback_days=payload.lookback_days,
+            lead_time_days=payload.lead_time_days,
+            safety_stock_days=payload.safety_stock_days,
+        )
+        params = result["parameters"]
+        by_id = {row["product_id"]: row for row in result["items"]}
+
+        lines: list[RestockItemCreate] = []
+        skipped: list[str] = []
+        for product_id in payload.product_ids:
+            row = by_id.get(product_id)
+            if row is None:
+                raise NotFoundError(f"Product #{product_id} was not found or is inactive.")
+            qty = int(row["suggested_reorder_qty"])
+            if qty <= 0:
+                skipped.append(row["name"])
+                continue
+            lines.append(
+                RestockItemCreate(
+                    product_id=product_id,
+                    quantity=min(qty, 100000),
+                    note=f"Forecast: {row['daily_velocity']}/day, cover {row['days_of_cover'] if row['days_of_cover'] is not None else '-'}d",
+                )
+            )
+        if not lines:
+            raise ValidationError("None of the selected products needs a reorder right now.")
+
+        notes = payload.notes or (
+            f"Created from Demand Forecast ({params['lookback_days']}d lookback, "
+            f"{params['lead_time_days']}d lead time, {params['safety_stock_days']}d safety stock)."
+        )
+        order = RestockOrderController(self.db).store(
+            RestockOrderCreate(
+                location_id=payload.location_id,
+                source_location_id=payload.source_location_id,
+                notes=notes,
+                items=lines,
+            ),
+            user,
+        )
+        return {"order": order, "skipped_products": skipped}
 
     @staticmethod
     def _clamp(value: int, low: int, high: int, label: str) -> int:

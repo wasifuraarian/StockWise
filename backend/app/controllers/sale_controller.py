@@ -1,18 +1,30 @@
 """POS Billing controller.
 
-MVC role: Controller. Handles atomic checkout, stock deduction per location,
-configurable VAT, discounts, split/single payments (Cash/Card/Mobile),
-printable receipts, optional SMTP email receipts, and void/refund reversals.
+MVC role: Controller. Atomic checkout, stock deduction per location, server-side VAT,
+discount limits for cashiers, split payments (Cash/Card/Mobile), printable receipts,
+optional SMTP email receipts, and void reversals.
 """
 
-from datetime import date, datetime, time
+from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.mailer import send_receipt_email
+from app.core.permissions import ForbiddenError
+from app.core.product_helpers import (
+    brand_name,
+    category_name,
+    expiry_info,
+    location_qty_map,
+    lock_products,
+    query_active_products,
+    unit_symbol,
+)
 from app.models.alert import Alert
 from app.models.location import Location, LocationStock
 from app.models.product import Product
@@ -28,74 +40,7 @@ from app.views.sale_view import (
 )
 
 TWO_DP = Decimal("0.01")
-
-def _query_active_products(db: Session, search: str | None = None) -> list[Product]:
-    from sqlalchemy import or_, select
-    stmt = select(Product).where(Product.is_active.is_(True)).order_by(Product.name.asc())
-    if search and search.strip():
-        pat = f"%{search.strip()}%"
-        stmt = stmt.where(or_(Product.name.like(pat), Product.sku.like(pat)))
-    return list(db.scalars(stmt).all())
-
-
-def _safe_location_qty_map(db: Session, location: Location, products: list[Product]) -> dict[int, int]:
-    from sqlalchemy import func, select
-    if not products:
-        return {}
-    if location.is_primary:
-        held_rows = db.execute(
-            select(LocationStock.product_id, func.coalesce(func.sum(LocationStock.quantity), 0))
-            .group_by(LocationStock.product_id)
-        ).all()
-        held_map = {pid: int(qty or 0) for pid, qty in held_rows}
-        return {p.id: max(0, int(p.stock_quantity or 0) - held_map.get(p.id, 0)) for p in products}
-    loc_rows = db.execute(
-        select(LocationStock.product_id, LocationStock.quantity)
-        .where(LocationStock.location_id == location.id)
-    ).all()
-    loc_map = {pid: int(qty or 0) for pid, qty in loc_rows}
-    return {p.id: loc_map.get(p.id, 0) for p in products}
-
-
-def _safe_unit_symbol(product: Product) -> str | None:
-    sym = getattr(product, "unit_symbol", None)
-    if sym:
-        return sym
-    unit = getattr(product, "unit", None)
-    return getattr(unit, "symbol", None) if unit else None
-
-
-def _safe_cat_name(product: Product) -> str | None:
-    name = getattr(product, "category_name", None)
-    if name:
-        return name
-    cat = getattr(product, "category", None)
-    return getattr(cat, "name", None) if cat else None
-
-
-def _safe_brand_name(product: Product) -> str | None:
-    name = getattr(product, "brand_name", None)
-    if name:
-        return name
-    br = getattr(product, "brand", None)
-    return getattr(br, "name", None) if br else None
-
-
-def _safe_expiry_info(product: Product) -> tuple[str | None, int | None]:
-    exp_status = getattr(product, "expiry_status", None)
-    days_left = getattr(product, "days_to_expiry", None)
-    if exp_status is not None or not getattr(product, "track_expiry", False):
-        return (exp_status, days_left)
-    exp_date = getattr(product, "expiry_date", None)
-    if exp_date is None:
-        return (None, None)
-    delta = (exp_date - date.today()).days
-    if delta < 0:
-        return ("EXPIRED", delta)
-    if delta <= 30:
-        return ("EXPIRING", delta)
-    return ("OK", delta)
-
+SUMMARY_SALE_LIMIT = 20000
 
 
 def _q2(val: Decimal | float | int | str) -> Decimal:
@@ -142,6 +87,10 @@ def compute_sale_totals(
     }
 
 
+def _role(user: User) -> str:
+    return (getattr(user, "role", None) or "CASHIER").upper()
+
+
 class SaleController:
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -149,6 +98,14 @@ class SaleController:
     # ------------------------------------------------------------------ #
     # Read & Config
     # ------------------------------------------------------------------ #
+    def me(self, user: User) -> dict:
+        """GET /api/sales/me - who is signed in and which role the pages should assume."""
+        return {
+            "id": user.id,
+            "full_name": user.full_name,
+            "role": _role(user),
+        }
+
     def config(self) -> dict:
         locations = Location.ensure_defaults(self.db)
         return {
@@ -156,6 +113,7 @@ class SaleController:
             "shop_address": settings.shop_address,
             "shop_phone": settings.shop_phone,
             "vat_default_percent": float(_q2(settings.vat_default_percent)),
+            "cashier_max_discount_percent": float(_q2(settings.cashier_max_discount_percent)),
             "currency_symbol": settings.currency_symbol or "৳",
             "smtp_configured": settings.smtp_configured,
             "locations": [
@@ -182,19 +140,20 @@ class SaleController:
             if location_id is not None
             else next((loc for loc in locations if loc.is_primary), locations[0])
         )
-        items = _query_active_products(self.db, search=search)
-        qty_map = _safe_location_qty_map(self.db, location, items)
+        items = query_active_products(self.db, search=search)
+        qty_map = location_qty_map(self.db, location, items)
         result = []
         for p in items:
-            exp_status, days_left = _safe_expiry_info(p)
+            exp_status, days_left = expiry_info(p)
             result.append(
                 {
                     "id": p.id,
                     "sku": p.sku,
+                    "barcode": getattr(p, "barcode", None),
                     "name": p.name,
-                    "category_name": _safe_cat_name(p),
-                    "brand_name": _safe_brand_name(p),
-                    "unit_symbol": _safe_unit_symbol(p),
+                    "category_name": category_name(p),
+                    "brand_name": brand_name(p),
+                    "unit_symbol": unit_symbol(p),
                     "selling_price": float(_q2(p.selling_price)),
                     "cost_price": float(_q2(p.cost_price)),
                     "location_stock": qty_map.get(p.id, 0),
@@ -252,7 +211,7 @@ class SaleController:
             location_id=location_id,
             date_from=start,
             date_to=end,
-            limit=5000,
+            limit=SUMMARY_SALE_LIMIT,
         )
         completed = [s for s in sales if s.status == "COMPLETED"]
         voided = [s for s in sales if s.status == "VOIDED"]
@@ -262,7 +221,11 @@ class SaleController:
         vat = sum((Decimal(str(s.vat_amount)) for s in completed), Decimal("0.00"))
         revenue = sum((Decimal(str(s.total_amount)) for s in completed), Decimal("0.00"))
         cogs = Decimal("0.00")
-        by_method: dict[str, Decimal] = {"CASH": Decimal("0.00"), "CARD": Decimal("0.00"), "MOBILE": Decimal("0.00")}
+        by_method: dict[str, Decimal] = {
+            "CASH": Decimal("0.00"),
+            "CARD": Decimal("0.00"),
+            "MOBILE": Decimal("0.00"),
+        }
         for s in completed:
             for item in s.items:
                 cogs += Decimal(str(item.cost_price)) * item.quantity
@@ -282,6 +245,7 @@ class SaleController:
             "date_to": end.isoformat(),
             "sales_count": len(completed),
             "voided_count": len(voided),
+            "truncated": len(sales) >= SUMMARY_SALE_LIMIT,
             "gross_subtotal": float(_q2(gross)),
             "total_discount": float(_q2(discounts)),
             "total_vat": float(_q2(vat)),
@@ -296,6 +260,24 @@ class SaleController:
     # Checkout, email receipt, void
     # ------------------------------------------------------------------ #
     def store(self, payload: SaleCreate, user: User) -> dict:
+        """POST /api/sales - ring up a bill.
+
+        Invoice numbers are generated from the table, so two simultaneous checkouts can
+        collide on the UNIQUE constraint. The whole checkout is simply retried with a
+        fresh number (nothing was committed), instead of failing with a 500.
+        """
+        for attempt in range(3):
+            try:
+                return self._store_once(payload, user)
+            except IntegrityError:
+                self.db.rollback()
+                if attempt == 2:
+                    raise ConflictError(
+                        "Could not allocate a unique invoice number. Please press Complete Sale again."
+                    )
+        raise ConflictError("Checkout failed. Please try again.")  # pragma: no cover
+
+    def _store_once(self, payload: SaleCreate, user: User) -> dict:
         location = self._location(payload.location_id)
 
         product_ids = [item.product_id for item in payload.items]
@@ -305,9 +287,14 @@ class SaleController:
         if payload.send_email_receipt and not payload.customer_email:
             raise ValidationError("Enter a customer email address to send an email receipt.")
 
+        # Lock the products so two cashiers cannot both sell the last unit.
+        lock_products(self.db, product_ids)
+
         sale_items: list[SaleItem] = []
         line_totals: list[Decimal] = []
         stock_updates: list[tuple[Product, int]] = []
+        gross_total = Decimal("0.00")
+        line_discount_total = Decimal("0.00")
 
         for entry in payload.items:
             product = Product.find(self.db, entry.product_id)
@@ -319,7 +306,8 @@ class SaleController:
             if available < entry.quantity:
                 raise ConflictError(
                     f"Insufficient stock for '{product.name}' at {location.name}: "
-                    f"available {available} (company total {product.stock_quantity}), requested {entry.quantity}."
+                    f"available {available} (company total {product.stock_quantity}), "
+                    f"requested {entry.quantity}."
                 )
             unit_price = _q2(product.selling_price)
             gross_line = _q2(unit_price * entry.quantity)
@@ -329,13 +317,15 @@ class SaleController:
                     f"Line discount for '{product.name}' cannot exceed {gross_line}."
                 )
             net_line = _q2(gross_line - line_discount)
+            gross_total += gross_line
+            line_discount_total += line_discount
             line_totals.append(net_line)
             sale_items.append(
                 SaleItem(
                     product_id=product.id,
                     product_name=product.name[:120],
                     sku=product.sku[:40],
-                    unit_symbol=_safe_unit_symbol(product),
+                    unit_symbol=unit_symbol(product),
                     quantity=entry.quantity,
                     unit_price=unit_price,
                     cost_price=_q2(product.cost_price),
@@ -345,7 +335,8 @@ class SaleController:
             )
             stock_updates.append((product, entry.quantity))
 
-        vat_rate = payload.vat_rate if payload.vat_rate is not None else _q2(settings.vat_default_percent)
+        # VAT always comes from the server setting - never from the browser.
+        vat_rate = _q2(settings.vat_default_percent)
         totals = compute_sale_totals(
             line_totals=line_totals,
             discount_type=payload.discount_type,
@@ -353,30 +344,39 @@ class SaleController:
             vat_rate=vat_rate,
         )
 
-        # Validate payments.
+        # Cashiers have a discount ceiling; managers and the owner do not.
+        if _role(user) == "CASHIER" and gross_total > 0:
+            allowed_pct = _q2(settings.cashier_max_discount_percent)
+            given_pct = (line_discount_total + totals["discount_amount"]) * Decimal("100") / gross_total
+            if given_pct > allowed_pct:
+                raise ForbiddenError(
+                    f"Cashiers can give at most {allowed_pct}% discount on a bill "
+                    f"(this bill has {_q2(given_pct)}%). Ask a shop manager to ring it up."
+                )
+
+        # ---- payments ----
         amount_paid = _q2(sum((_q2(p.amount) for p in payload.payments), Decimal("0.00")))
+        symbol = settings.currency_symbol or "৳"
         if amount_paid < totals["total_amount"]:
             shortfall = _q2(totals["total_amount"] - amount_paid)
-            raise ValidationError(
-                f"Payment is short by {settings.currency_symbol}{shortfall:.2f}."
-            )
+            raise ValidationError(f"Payment is short by {symbol}{shortfall:.2f}.")
         change_due = _q2(amount_paid - totals["total_amount"])
-        has_cash = any(p.method == "CASH" for p in payload.payments)
-        if change_due > Decimal("0.00") and not has_cash:
+        cash_tendered = _q2(
+            sum((_q2(p.amount) for p in payload.payments if p.method == "CASH"), Decimal("0.00"))
+        )
+        # Change can only be handed back out of the cash that was actually tendered.
+        if change_due > cash_tendered:
             raise ValidationError(
-                "Card or mobile payment cannot exceed the total due. Adjust the payment amount."
+                "Card or mobile payments cannot exceed the amount due. "
+                "Reduce the card/mobile amount so any change comes out of the cash tendered."
             )
 
         payments = [
-            SalePayment(
-                method=p.method,
-                amount=_q2(p.amount),
-                reference=p.reference,
-            )
+            SalePayment(method=p.method, amount=_q2(p.amount), reference=p.reference)
             for p in payload.payments
         ]
 
-        # Deduct stock atomically inside the same transaction.
+        # Deduct stock inside the same transaction as the sale itself.
         for product, qty in stock_updates:
             LocationStock.apply_delta(self.db, product, location, -qty)
 
@@ -445,11 +445,18 @@ class SaleController:
         return render_sale(sale, email_error=email_error)
 
     def void(self, sale_id: int, payload: SaleVoidRequest, user: User) -> dict:
+        # Lock the sale row so two people cannot void (and restock) the same bill twice.
+        self.db.execute(select(Sale.id).where(Sale.id == sale_id).with_for_update()).all()
         sale = self._sale(sale_id)
         if sale.status == "VOIDED":
             raise ConflictError(f"{sale.invoice_number} is already voided.")
 
-        location = self._location(sale.location_id)
+        # A branch that was deactivated after the sale must not make the sale un-voidable.
+        location = Location.find(self.db, sale.location_id)
+        if location is None:
+            raise NotFoundError(f"Location #{sale.location_id} was not found.")
+
+        lock_products(self.db, [item.product_id for item in sale.items])
         for item in sale.items:
             product = Product.find(self.db, item.product_id)
             if product is not None:
