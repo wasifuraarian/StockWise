@@ -16,6 +16,7 @@ import {
 } from '../../shared/components/ui';
 import { api } from '../../services/client';
 import SupplierProducts from './SupplierProducts';
+import UnitConverter from './UnitConverter';
 
 const PAYMENT_TERMS = ['Cash on Delivery', 'Net 7', 'Net 15', 'Net 30', 'Net 60'];
 
@@ -336,6 +337,8 @@ export default function CatalogPage() {
           )}
         </Card>
       </div>
+
+      {tab === 'units' && <UnitConverter />}
 
       {tab === 'suppliers' && editingId && (
         <SupplierProducts supplierId={editingId} onChanged={load} />
