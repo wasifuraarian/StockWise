@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, EmptyState, PageHeader, Select, Skeleton, Stat, Card, useFeedback } from '../../shared/components/ui';
+import { Badge, Button, Chips, EmptyState, PageHeader, Select, Skeleton, Stat, Card, useFeedback } from '../../shared/components/ui';
 import { api } from '../../services/client';
+import { useAuth } from '../auth/AuthProvider';
+import { canEditBatches, canEditThresholds, canViewAlertSetup } from '../../shared/permissions';
+import BatchesPanel from './BatchesPanel';
+import ThresholdsPanel from './ThresholdsPanel';
+import './alerts.css';
 
 const TYPE_LABELS = {
   LOW_STOCK: 'Low stock', OUT_OF_STOCK: 'Out of stock',
@@ -10,6 +15,8 @@ const dateLabel = (value) => value ? new Date(`${value}T00:00:00`).toLocaleDateS
 
 export default function AlertsPage({ onNavigate }) {
   const { setError, setNotice } = useFeedback();
+  const { user } = useAuth();
+  const [tab, setTab] = useState('inbox');
   const [alerts, setAlerts] = useState([]);
   const [summary, setSummary] = useState(null);
   const [type, setType] = useState('');
@@ -65,6 +72,26 @@ export default function AlertsPage({ onNavigate }) {
         <Stat label="Low / out of stock" tone={(summary?.low_stock ?? 0) + (summary?.out_of_stock ?? 0) ? 'warn' : ''} value={(summary?.low_stock ?? 0) + (summary?.out_of_stock ?? 0)} />
         <Stat label="Expiry warnings" tone={(summary?.expiring ?? 0) + (summary?.expired ?? 0) ? 'warn' : ''} value={(summary?.expiring ?? 0) + (summary?.expired ?? 0)} />
       </div>
+      {canViewAlertSetup(user) && (
+        <div className="alert-tabs">
+          <Chips
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: 'inbox', label: 'Alert inbox' },
+              { value: 'thresholds', label: 'Minimum stock per location' },
+              { value: 'batches', label: 'Batches & expiry' },
+            ]}
+          />
+        </div>
+      )}
+      {tab === 'thresholds' && canViewAlertSetup(user) && (
+        <ThresholdsPanel canEdit={canEditThresholds(user)} onChanged={() => load(false)} />
+      )}
+      {tab === 'batches' && canViewAlertSetup(user) && (
+        <BatchesPanel canEdit={canEditBatches(user)} onChanged={() => load(false)} />
+      )}
+      {tab === 'inbox' && (
       <Card title="Alert inbox" actions={<Button variant="secondary" disabled={!summary?.unread} onClick={markAllRead}>Mark all read</Button>}>
         <div className="alert-filters">
           <Select value={type} onChange={(event) => setType(event.target.value)}>
@@ -99,6 +126,7 @@ export default function AlertsPage({ onNavigate }) {
           </div>
         )}
       </Card>
+      )}
     </>
   );
 }

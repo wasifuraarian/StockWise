@@ -15,6 +15,10 @@ const roleOf = (user) => (user?.role || 'CASHIER').toUpperCase();
 export const canEditCatalogue = (user) => ['OWNER', 'WAREHOUSE_MANAGER'].includes(roleOf(user));
 export const canRecordCount = (user) => ['OWNER', 'WAREHOUSE_MANAGER', 'SHOP_MANAGER'].includes(roleOf(user));
 export const canApproveCount = (user) => roleOf(user) === 'OWNER';
+// Low Stock & Expiry Alerts: who sees the thresholds/batches tabs and who may change them.
+export const canViewAlertSetup = (user) => ['OWNER', 'WAREHOUSE_MANAGER', 'SHOP_MANAGER'].includes(roleOf(user));
+export const canEditThresholds = (user) => ['OWNER', 'WAREHOUSE_MANAGER'].includes(roleOf(user));
+export const canEditBatches = canViewAlertSetup;
 
 // Which sidebar pages each role sees. Suppliers and drivers are outside people:
 // they only get their own portal page, never the shop's stock and prices.

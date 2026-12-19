@@ -5,6 +5,7 @@ import { useAuth } from './features/auth/AuthProvider.jsx';
 import { FEATURES, readRoute, routeFor } from './routing/routes';
 import { ROLE_LABELS, canViewPage } from './shared/permissions';
 import { BrandMark } from './shared/components/ui';
+import AlertBell from './features/alerts/AlertBell.jsx';
 
 const initials = (name) =>
   name
@@ -209,6 +210,7 @@ function Shell({ user, onLogout }) {
               <span>Quick jump…</span>
               <span className="kbd">Ctrl K</span>
             </button>
+            {canViewPage(user, 'alerts') && <AlertBell onNavigate={navigate} />}
             <div className="telemetry-pill" title={online ? 'API online' : 'API offline'}>
               <span className={`status-dot ${online ? 'is-ok' : 'is-down'}`} />
               <span>{online ? 'Synced' : 'Offline'}</span>
