@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fmtDate, fmtDateTime, swApi } from '../features/shared/swApi';
-import { useCurrentUser } from '../features/shared/useCurrentUser';
-import '../features/shared/swFeatures.css';
+import { fmtDate, fmtDateTime, swApi } from '../shared/swApi';
+import { useCurrentUser } from '../shared/useCurrentUser';
+import '../shared/swFeatures.css';
 
 const STATUSES = [
   'ALL',

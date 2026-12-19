@@ -222,7 +222,16 @@ class RestockItem(Base):
 
     @property
     def remaining_to_receive(self) -> int:
-        return max(0, self.dispatch_basis - self.received_quantity)
+        """Units the destination may still confirm.
+
+        Warehouse-sourced orders can only receive what has actually been dispatched.
+        Supplier orders (no source warehouse) have no dispatch step, so the approved
+        quantity is what is expected.
+        """
+        order = self.order
+        if order is not None and order.source_location_id is not None:
+            return max(0, self.dispatched_quantity - self.received_quantity)
+        return max(0, self.approved_target - self.received_quantity)
 
     @property
     def outstanding_quantity(self) -> int:

@@ -53,10 +53,21 @@ class RestockItemQty(BaseModel):
     quantity: int = Field(ge=0, le=100000)
 
 
+def _unique_item_ids(items: list[RestockItemQty] | None) -> list[RestockItemQty] | None:
+    if items is None:
+        return None
+    ids = [entry.item_id for entry in items]
+    if len(ids) != len(set(ids)):
+        raise ValueError("The same order line appears more than once.")
+    return items
+
+
 class RestockApproveRequest(BaseModel):
     items: list[RestockItemQty] | None = None
     source_location_id: int | None = Field(default=None, gt=0)
     notes: str | None = Field(default=None, max_length=1000)
+
+    _check_items = field_validator("items")(_unique_item_ids)
 
 
 class RestockDispatchRequest(BaseModel):
@@ -66,8 +77,12 @@ class RestockDispatchRequest(BaseModel):
     shipment_weight_kg: int | None = Field(default=None, gt=0, le=50000)
     notes: str | None = Field(default=None, max_length=1000)
 
+    _check_items = field_validator("items")(_unique_item_ids)
+
 
 class RestockReceiveRequest(BaseModel):
     items: list[RestockItemQty] | None = None
     close_short: bool = False
     notes: str | None = Field(default=None, max_length=1000)
+
+    _check_items = field_validator("items")(_unique_item_ids)

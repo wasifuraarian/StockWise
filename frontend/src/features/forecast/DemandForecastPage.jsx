@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { fmtDate, money, swApi } from '../features/shared/swApi';
-import { useCurrentUser } from '../features/shared/useCurrentUser';
-import '../features/shared/swFeatures.css';
+import { fmtDate, money, swApi } from '../shared/swApi';
+import { useCurrentUser } from '../shared/useCurrentUser';
+import '../shared/swFeatures.css';
 
 const URGENCY_FILTERS = ['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'OK', 'NO_DATA'];
 const URGENCY_BADGE = {

@@ -4,9 +4,9 @@ import {
   money,
   openPrintableHtml,
   swApi,
-} from '../features/shared/swApi';
-import { useCurrentUser } from '../features/shared/useCurrentUser';
-import '../features/shared/swFeatures.css';
+} from '../shared/swApi';
+import { useCurrentUser } from '../shared/useCurrentUser';
+import '../shared/swFeatures.css';
 
 const PAYMENT_OPTIONS = ['CASH', 'CARD', 'MOBILE'];
 const BILLS_KEY = 'stockwise.pos.bills.v1';
