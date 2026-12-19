@@ -15,7 +15,8 @@ from app.database.base import Base
 from app.database.session import SessionLocal, engine
 from app.models.catalog import Brand, Category, Unit
 from app.models.fleet import Driver, Vehicle
-from app.models.location import Location
+from app.models.alert import StockBatch, StockThreshold
+from app.models.location import Location, LocationStock
 from app.models.product import Product
 from app.models.restock import RestockItem, RestockOrder
 from app.models.stock import StockCount
@@ -48,6 +49,50 @@ def ensure_database() -> None:
         server.dispose()
 
 
+def seed_alert_demo(db) -> None:
+    """Sample batches and one location threshold for the alerts demo.
+
+    Runs once, and only while there are no batches or thresholds yet, so it also
+    adds the demo to a database that was seeded before this feature existed.
+    """
+    if db.scalar(select(StockBatch.id).limit(1)) is not None:
+        return
+    if db.scalar(select(StockThreshold.id).limit(1)) is not None:
+        return
+    today = date.today()
+    locations = Location.ensure_defaults(db)
+    warehouse = next((loc for loc in locations if loc.is_primary), None)
+    if warehouse is None:
+        return
+    products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
+
+    for product in products:
+        if not product.track_expiry:
+            continue
+        on_hand = LocationStock.quantity_at(db, product, warehouse)
+        if on_hand < 4:
+            continue
+        old = max(1, on_hand // 3)
+        db.add(StockBatch(
+            product_id=product.id, location_id=warehouse.id, batch_number=f"{product.sku}-A",
+            quantity=old, expiry_date=today + timedelta(days=min(product.expiry_alert_days, 7)),
+            received_on=today - timedelta(days=20)))
+        db.add(StockBatch(
+            product_id=product.id, location_id=warehouse.id, batch_number=f"{product.sku}-B",
+            quantity=on_hand - old, expiry_date=today + timedelta(days=120),
+            received_on=today - timedelta(days=5)))
+
+    # A warehouse minimum above the product's reorder level, to show a per-location threshold.
+    plain = [p for p in products if not p.track_expiry
+             and LocationStock.quantity_at(db, p, warehouse) > p.reorder_level]
+    if plain:
+        product = min(plain, key=lambda p: LocationStock.quantity_at(db, p, warehouse))
+        quantity = LocationStock.quantity_at(db, product, warehouse)
+        db.add(StockThreshold(location_id=warehouse.id, product_id=product.id, min_quantity=quantity + 5))
+    db.commit()
+    print("  alert demo: sample batches and one location threshold added")
+
+
 def seed() -> None:
     ensure_database()
     Base.metadata.create_all(bind=engine)
@@ -55,6 +100,7 @@ def seed() -> None:
     try:
         if db.scalar(select(Product.id).limit(1)) is not None:
             print("Database already contains data - seed skipped.")
+            seed_alert_demo(db)
             return
 
         units = {
@@ -285,6 +331,7 @@ def seed() -> None:
         )
 
         db.commit()
+        seed_alert_demo(db)
         print("Seed complete.")
         print(f"  units={len(units)} categories={len(categories)} brands={len(brands)}")
         print(f"  products={len(products)} drivers={len(drivers)} vehicles={len(vehicles)}")
