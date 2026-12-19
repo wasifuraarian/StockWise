@@ -1,4 +1,4 @@
-"""Seed 30 days of realistic demo POS sales history for Demand Forecasting.
+r"""Seed 90 days of realistic demo POS sales history for Demand Forecasting.
 
 Does NOT modify current products.stock_quantity or location_stocks so your live
 inventory counts stay untouched. Safe to run more than once (skips if sales exist).
@@ -21,6 +21,9 @@ from app.models.location import Location
 from app.models.product import Product
 from app.models.sale import Sale, SaleItem, SalePayment
 from app.models.user import User
+
+
+DEMO_DAYS = 90
 
 
 def _money(value: Decimal) -> Decimal:
@@ -53,12 +56,11 @@ def seed_sales_demo() -> None:
         rng = random.Random(42)
         now = datetime.now()
         vat_rate = Decimal(str(settings.vat_default_percent or 0))
-        year = now.year
         seq = 1
         methods = ("CASH", "CASH", "MOBILE", "CARD")
 
         # Weighted velocity profile by SKU index so forecast urgencies show variety.
-        for days_ago in range(29, -1, -1):
+        for days_ago in range(DEMO_DAYS - 1, -1, -1):
             sale_day = now - timedelta(days=days_ago)
             is_weekend = sale_day.weekday() in (4, 5)  # Friday/Saturday in Bangladesh
             tickets_today = rng.randint(2, 4) + (1 if is_weekend else 0)
@@ -100,10 +102,11 @@ def seed_sales_demo() -> None:
                 vat_amount = _money(taxable * vat_rate / Decimal("100"))
                 total = _money(taxable + vat_amount)
                 method = rng.choice(methods)
-                ref = f"TX{year}{seq:05d}" if method == "MOBILE" else (f"CARD-{1000 + seq}" if method == "CARD" else None)
+                ref = f"TX{created_at.year}{seq:05d}" if method == "MOBILE" else (f"CARD-{1000 + seq}" if method == "CARD" else None)
 
                 sale = Sale(
-                    invoice_number=f"INV-{year}-{seq:04d}",
+                    # "DEMO-" can never clash with the numbers POS generates for real sales ("INV-...").
+                    invoice_number=f"DEMO-{created_at.year}-{seq:05d}",
                     location_id=primary.id,
                     cashier_user_id=cashier_id,
                     cashier_name=cashier_name,
@@ -129,7 +132,7 @@ def seed_sales_demo() -> None:
                 seq += 1
 
         db.commit()
-        print(f"Seeded {seq - 1} demo historical sales over the past 30 days at {primary.name}.")
+        print(f"Seeded {seq - 1} demo historical sales over the past {DEMO_DAYS} days at {primary.name}.")
         print("Note: live products.stock_quantity was left unchanged.")
     except Exception:
         db.rollback()

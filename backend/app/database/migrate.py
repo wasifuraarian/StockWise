@@ -1,4 +1,4 @@
-"""Idempotent schema migration for POS Billing, upgraded Restock Orders & Demand Forecast.
+r"""Idempotent schema migration for POS Billing, upgraded Restock Orders & Demand Forecast.
 
 Safe to run repeatedly on both MySQL 8.0 and MariaDB 10.4+ (XAMPP).
 
@@ -60,6 +60,21 @@ def migrate() -> None:
     print("Checked/created base tables via SQLAlchemy metadata.")
 
     with engine.begin() as conn:
+        # 1b. The new statuses (DISPATCHED, PARTIALLY_RECEIVED) will not fit an old ENUM column.
+        inspector = inspect(conn)
+        if inspector.has_table("restock_orders"):
+            status_col = next(
+                (c for c in inspector.get_columns("restock_orders") if c["name"] == "status"), None
+            )
+            if status_col is not None and str(status_col["type"]).upper().startswith("ENUM"):
+                conn.execute(
+                    text(
+                        "ALTER TABLE restock_orders "
+                        "MODIFY `status` VARCHAR(20) NOT NULL DEFAULT 'PENDING'"
+                    )
+                )
+                print("  * restock_orders.status converted from ENUM to VARCHAR(20)")
+
         # 2. Add new columns to restock_orders if missing
         order_cols = _existing_columns(conn, "restock_orders")
         order_fks = _existing_fks(conn, "restock_orders")
