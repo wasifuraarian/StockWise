@@ -22,6 +22,7 @@ from app.routes import (
     fleet,
     forecast,
     products,
+    purchase_orders,
     restock,
     sales,
     stock,
@@ -75,7 +76,17 @@ def create_app() -> FastAPI:
     # Health and sign-in/registration are public; every other route needs a login.
     for module in (system, auth):
         application.include_router(module.router, prefix="/api")
-    for module in (catalog, products, stock, fleet, restock, alerts, sales, forecast):
+    for module in (
+        catalog,
+        products,
+        stock,
+        fleet,
+        restock,
+        alerts,
+        sales,
+        forecast,
+        purchase_orders,
+    ):
         application.include_router(
             module.router, prefix="/api", dependencies=[Depends(require_user)]
         )
