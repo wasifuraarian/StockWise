@@ -50,6 +50,9 @@ BATCH_EDITORS = COUNT_RECORDERS  # batches and their expiry dates
 # Demand Forecasting & Reorder Suggestions
 FORECAST_VIEWERS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
 
+# Supply Chain Dashboard: stock value, delivery times, sellers and supplier performance.
+SUPPLY_CHAIN_VIEWERS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
+
 
 class ForbiddenError(DomainError):
     """The caller is signed in but their role is not allowed to do this."""

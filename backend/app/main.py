@@ -19,6 +19,7 @@ from app.routes import (
     alerts,
     auth,
     catalog,
+    dashboard,
     fleet,
     forecast,
     products,
@@ -86,6 +87,7 @@ def create_app() -> FastAPI:
         sales,
         forecast,
         purchase_orders,
+        dashboard,
     ):
         application.include_router(
             module.router, prefix="/api", dependencies=[Depends(require_user)]

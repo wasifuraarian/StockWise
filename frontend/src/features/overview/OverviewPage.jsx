@@ -11,12 +11,16 @@ import {
   useFeedback,
 } from '../../shared/components/ui';
 import { api } from '../../services/client';
+import { useAuth } from '../auth/AuthProvider';
+import { canViewSupplyChain } from '../../shared/permissions';
+import SupplyChainDashboard from './SupplyChainDashboard';
 
 const STATUS_TONE = { PENDING: 'warn', APPROVED: 'info', ORDERED: 'info', RECEIVED: 'ok', CANCELLED: 'neutral' };
 const FLOW = ['PENDING', 'APPROVED', 'ORDERED', 'RECEIVED'];
 
 export default function OverviewPage({ onNavigate }) {
   const { setError } = useFeedback();
+  const { user } = useAuth();
   const [summary, setSummary] = useState(null);
   const [orders, setOrders] = useState([]);
   const [low, setLow] = useState([]);
@@ -275,6 +279,8 @@ export default function OverviewPage({ onNavigate }) {
           )}
         </Card>
       </div>
+
+      {canViewSupplyChain(user) && <SupplyChainDashboard />}
     </>
   );
 }

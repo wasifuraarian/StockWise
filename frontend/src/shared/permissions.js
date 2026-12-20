@@ -36,3 +36,6 @@ export const canViewPage = (user, key) => {
   if (pages === undefined) return key !== 'portal'; // unknown role: treat like staff
   return pages ? pages.includes(key) : key !== 'portal';
 };
+
+// Supply Chain Dashboard (stock value, delivery times, sellers, supplier performance).
+export const canViewSupplyChain = (user) => ['OWNER', 'WAREHOUSE_MANAGER', 'SHOP_MANAGER'].includes(roleOf(user));
