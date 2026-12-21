@@ -9,6 +9,7 @@ from app.models.restock import RestockItem, RestockOrder
 from app.models.sale import Sale, SaleItem, SalePayment
 from app.models.shipment import Shipment, ShipmentEvent, ShipmentNotification
 from app.models.stock import StockCount
+from app.models.transfer import StockTransfer, StockTransferItem
 from app.models.user import User
 
 __all__ = [
@@ -22,6 +23,8 @@ __all__ = [
     "LocationStock",
     "Product",
     "StockCount",
+    "StockTransfer",
+    "StockTransferItem",
     "User",
     "Driver",
     "Vehicle",

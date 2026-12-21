@@ -53,6 +53,10 @@ FORECAST_VIEWERS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
 # Supply Chain Dashboard: stock value, delivery times, sellers and supplier performance.
 SUPPLY_CHAIN_VIEWERS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
 
+# Cross-location inventory view and stock transfers between locations.
+INVENTORY_VIEWERS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
+TRANSFER_OPERATORS = (OWNER, WAREHOUSE_MANAGER, SHOP_MANAGER)
+
 
 class ForbiddenError(DomainError):
     """The caller is signed in but their role is not allowed to do this."""

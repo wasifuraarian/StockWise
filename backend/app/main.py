@@ -22,12 +22,14 @@ from app.routes import (
     dashboard,
     fleet,
     forecast,
+    inventory,
     products,
     purchase_orders,
     restock,
     sales,
     stock,
     system,
+    transfers,
 )
 
 log = logging.getLogger("stockwise")
@@ -88,6 +90,8 @@ def create_app() -> FastAPI:
         forecast,
         purchase_orders,
         dashboard,
+        inventory,
+        transfers,
     ):
         application.include_router(
             module.router, prefix="/api", dependencies=[Depends(require_user)]

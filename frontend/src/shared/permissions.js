@@ -25,7 +25,7 @@ export const canEditBatches = canViewAlertSetup;
 const PAGES_BY_ROLE = {
   OWNER: null, // everything
   WAREHOUSE_MANAGER: null,
-  SHOP_MANAGER: ['overview', 'pos', 'products', 'stock', 'restock', 'forecast', 'alerts'],
+  SHOP_MANAGER: ['overview', 'pos', 'products', 'stock', 'inventory', 'restock', 'forecast', 'alerts'],
   CASHIER: ['overview', 'pos', 'products', 'alerts'],
   SUPPLIER: ['portal'],
   DRIVER: ['portal'],
@@ -39,3 +39,6 @@ export const canViewPage = (user, key) => {
 
 // Supply Chain Dashboard (stock value, delivery times, sellers, supplier performance).
 export const canViewSupplyChain = (user) => ['OWNER', 'WAREHOUSE_MANAGER', 'SHOP_MANAGER'].includes(roleOf(user));
+
+// Cross-location inventory and stock transfers (viewing and sending/receiving).
+export const canTransferStock = (user) => ['OWNER', 'WAREHOUSE_MANAGER', 'SHOP_MANAGER'].includes(roleOf(user));

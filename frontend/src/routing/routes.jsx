@@ -4,6 +4,7 @@ import PurchaseOrdersPage from '../features/purchase/PurchaseOrdersPage.jsx';
 import CatalogPage from '../features/catalog/CatalogPage.jsx';
 import ProductCataloguePage from '../features/products/ProductCataloguePage.jsx';
 import StockCountPage from '../features/stock/StockCountPage.jsx';
+import InventoryPage from '../features/inventory/InventoryPage.jsx';
 import FleetPage from '../features/fleet/FleetPage.jsx';
 import PortalPage from '../features/portal/PortalPage.jsx';
 import AlertsPage from '../features/alerts/AlertsPage.jsx';
@@ -15,6 +16,7 @@ export const FEATURES = [
   { key: 'pos', title: 'POS Billing', component: PosBillingPage, icon: 'M2 5h20v14H2zM2 10h20M6 15h4' },
   { key: 'products', title: 'Products', component: ProductCataloguePage, icon: 'M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8' },
   { key: 'stock', title: 'Stock Count', component: StockCountPage, icon: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M9 14l2 2 4-4' },
+  { key: 'inventory', title: 'Inventory', component: InventoryPage, icon: 'M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4' },
   { key: 'restock', title: 'Restock Orders', component: RestockOrdersPage, icon: 'M4 6h16M4 12h16M4 18h10' },
   { key: 'purchase', title: 'Purchase Orders', component: PurchaseOrdersPage, icon: 'M6 2L3 6v14h18V6l-3-4zM3 6h18M16 10a4 4 0 01-8 0' },
   { key: 'forecast', title: 'Demand Forecast', component: DemandForecastPage, icon: 'M3 17l6-6 4 4 8-8M15 7h6v6' },
