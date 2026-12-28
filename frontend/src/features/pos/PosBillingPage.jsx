@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fmtDateTime,
   money,
@@ -55,7 +55,7 @@ function saveBillStore(store) {
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 export default function PosBillingPage({ user: propUser }) {
-  const { role, ready } = useCurrentUser(propUser);
+  const { user: me, role, ready } = useCurrentUser(propUser);
   const canSell = ['OWNER', 'SHOP_MANAGER', 'CASHIER'].includes(role);
   const canVoid = ['OWNER', 'SHOP_MANAGER'].includes(role);
 
@@ -110,6 +110,17 @@ export default function PosBillingPage({ user: propUser }) {
       active = false;
     };
   }, [showBanner]);
+
+  // Staff who are assigned to a shop (Shop & Staff Management) open on that shop.
+  const homeAppliedRef = useRef(false);
+  useEffect(() => {
+    if (homeAppliedRef.current || !config || !me?.location_id) return;
+    const home = (config.locations || []).find((l) => l.id === me.location_id);
+    if (home) {
+      homeAppliedRef.current = true;
+      setLocationId(String(home.id));
+    }
+  }, [config, me?.location_id]);
 
   // VAT comes from the server and cannot be edited at the till.
   const vatRate = Math.max(0, Math.min(100, Number(config?.vat_default_percent) || 0));
