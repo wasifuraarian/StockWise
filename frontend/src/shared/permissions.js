@@ -25,13 +25,15 @@ export const canEditBatches = canViewAlertSetup;
 const PAGES_BY_ROLE = {
   OWNER: null, // everything
   WAREHOUSE_MANAGER: null,
-  SHOP_MANAGER: ['overview', 'pos', 'products', 'stock', 'inventory', 'restock', 'forecast', 'alerts'],
-  CASHIER: ['overview', 'pos', 'products', 'alerts'],
+  SHOP_MANAGER: ['overview', 'pos', 'history', 'products', 'stock', 'inventory', 'restock', 'forecast', 'alerts'],
+  CASHIER: ['overview', 'pos', 'history', 'products', 'alerts'],
   SUPPLIER: ['portal'],
   DRIVER: ['portal'],
 };
 
 export const canViewPage = (user, key) => {
+  // Shop & Staff Management belongs to the owner alone.
+  if (key === 'staff') return roleOf(user) === 'OWNER';
   const pages = PAGES_BY_ROLE[roleOf(user)];
   if (pages === undefined) return key !== 'portal'; // unknown role: treat like staff
   return pages ? pages.includes(key) : key !== 'portal';
@@ -42,3 +44,6 @@ export const canViewSupplyChain = (user) => ['OWNER', 'WAREHOUSE_MANAGER', 'SHOP
 
 // Cross-location inventory and stock transfers (viewing and sending/receiving).
 export const canTransferStock = (user) => ['OWNER', 'WAREHOUSE_MANAGER', 'SHOP_MANAGER'].includes(roleOf(user));
+
+// Sales History & Customer Returns: who may process a customer return.
+export const canProcessReturn = (user) => ['OWNER', 'SHOP_MANAGER', 'CASHIER'].includes(roleOf(user));
