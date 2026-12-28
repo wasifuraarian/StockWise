@@ -29,6 +29,7 @@ from app.models.alert import Alert
 from app.models.location import Location, LocationStock
 from app.models.product import Product
 from app.models.sale import Sale, SaleItem, SalePayment
+from app.models.sale_return import SaleReturn
 from app.models.user import User
 from app.schemas.sale import SaleCreate, SaleEmailRequest, SaleVoidRequest
 from app.views.sale_view import (
@@ -104,6 +105,8 @@ class SaleController:
             "id": user.id,
             "full_name": user.full_name,
             "role": _role(user),
+            "location_id": user.location_id,
+            "location_name": user.location_name,
         }
 
     def config(self) -> dict:
@@ -174,6 +177,7 @@ class SaleController:
         date_from: date | None = None,
         date_to: date | None = None,
         search: str | None = None,
+        cashier_user_id: int | None = None,
         limit: int = 100,
     ) -> list[dict]:
         sales = Sale.listing(
@@ -184,12 +188,17 @@ class SaleController:
             date_from=date_from,
             date_to=date_to,
             search=search,
+            cashier_user_id=cashier_user_id,
             limit=limit,
         )
-        return render_sales(sales)
+        return self._with_returns(render_sales(sales))
+
+    def cashiers(self) -> list[dict]:
+        """People who have rung up sales - feeds the 'cashier' filter of Sales History."""
+        return [{"id": uid, "name": name} for uid, name in Sale.cashiers(self.db)]
 
     def show(self, sale_id: int) -> dict:
-        return render_sale(self._sale(sale_id))
+        return self._with_returns([render_sale(self._sale(sale_id))])[0]
 
     def receipt(self, sale_id: int) -> dict:
         return render_receipt(self._sale(sale_id))
@@ -240,7 +249,12 @@ class SaleController:
                 by_method[p.method] = by_method.get(p.method, Decimal("0.00")) + amt
 
         estimated_profit = (revenue - vat) - cogs
+        returns_count, refunded = SaleReturn.summary_between(
+            self.db, start, end, location_id=location_id
+        )
         return {
+            "returns_count": returns_count,
+            "refunded_amount": float(_q2(refunded)),
             "date_from": start.isoformat(),
             "date_to": end.isoformat(),
             "sales_count": len(completed),
@@ -456,6 +470,12 @@ class SaleController:
         if location is None:
             raise NotFoundError(f"Location #{sale.location_id} was not found.")
 
+        # Returned units are already back on the shelf; voiding as well would count them twice.
+        if SaleReturn.returned_quantities(self.db, sale.id):
+            raise ConflictError(
+                f"{sale.invoice_number} already has customer returns, so it can no longer be voided."
+            )
+
         lock_products(self.db, [item.product_id for item in sale.items])
         for item in sale.items:
             product = Product.find(self.db, item.product_id)
@@ -474,6 +494,18 @@ class SaleController:
     # ------------------------------------------------------------------ #
     # Helpers
     # ------------------------------------------------------------------ #
+    def _with_returns(self, rows: list[dict]) -> list[dict]:
+        """Add returned_amount / returned_units / return_status to rendered sales (one query)."""
+        totals = SaleReturn.totals_by_sale(self.db, [r["id"] for r in rows])
+        for row in rows:
+            amount, units = totals.get(row["id"], (Decimal("0.00"), 0))
+            row["returned_amount"] = float(_q2(amount))
+            row["returned_units"] = units
+            row["return_status"] = (
+                "NONE" if units == 0 else "FULL" if units >= row["total_items"] else "PARTIAL"
+            )
+        return rows
+
     def _sale(self, sale_id: int) -> Sale:
         sale = Sale.find(self.db, sale_id)
         if sale is None:
