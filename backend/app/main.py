@@ -26,7 +26,10 @@ from app.routes import (
     products,
     purchase_orders,
     restock,
+    returns,
     sales,
+    shops,
+    staff,
     stock,
     system,
     transfers,
@@ -92,6 +95,9 @@ def create_app() -> FastAPI:
         dashboard,
         inventory,
         transfers,
+        returns,
+        staff,
+        shops,
     ):
         application.include_router(
             module.router, prefix="/api", dependencies=[Depends(require_user)]
