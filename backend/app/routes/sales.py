@@ -55,6 +55,15 @@ def sales_summary(
     )
 
 
+@router.get("/cashiers")
+def sale_cashiers(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(*POS_VIEWERS, action="view sales history")),
+):
+    """People who have rung up sales (the cashier filter in Sales History)."""
+    return SaleController(db).cashiers()
+
+
 @router.get("")
 def list_sales(
     location_id: int | None = Query(default=None, gt=0),
@@ -63,6 +72,7 @@ def list_sales(
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     search: str | None = Query(default=None),
+    cashier_user_id: int | None = Query(default=None, gt=0),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
     _: User = Depends(require_roles(*POS_VIEWERS, action="view sales history")),
@@ -74,6 +84,7 @@ def list_sales(
         date_from=date_from,
         date_to=date_to,
         search=search,
+        cashier_user_id=cashier_user_id,
         limit=limit,
     )
 
