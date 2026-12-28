@@ -1,0 +1,88 @@
+/* Sales History & Customer Returns */
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  margin-bottom: 14px;
+}
+.history-filters .field {
+  min-width: 140px;
+}
+.history-filters .field-wide {
+  flex: 1;
+  min-width: 220px;
+}
+.history-filters .search {
+  max-width: none;
+}
+.history-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.returned-note {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--warn);
+}
+.row-voided td {
+  opacity: 0.62;
+}
+.return-qty {
+  width: 84px;
+  text-align: right;
+  font-family: var(--font-mono);
+  margin-left: auto;
+}
+.refund-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-tint);
+  border: 1px solid var(--line);
+}
+.refund-box strong {
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+.return-done {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+}
+.return-done .tick {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: 22px;
+  font-weight: 700;
+}
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.detail-grid .value {
+  display: block;
+  margin-top: 3px;
+}
+.section-label {
+  display: block;
+  margin: 16px 0 6px;
+}
