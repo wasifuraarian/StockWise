@@ -1,4 +1,5 @@
-r"""Idempotent schema migration for POS Billing, upgraded Restock Orders & Demand Forecast.
+r"""Idempotent schema migration for POS Billing, Restock Orders, Demand Forecast,
+Customer Returns and Shop & Staff Management.
 
 Safe to run repeatedly on both MySQL 8.0 and MariaDB 10.4+ (XAMPP).
 
@@ -52,6 +53,15 @@ def _existing_indexes(conn, table_name: str) -> set[str]:
     if not inspector.has_table(table_name):
         return set()
     return {idx["name"] for idx in inspector.get_indexes(table_name) if idx.get("name")}
+
+
+def _add_column(conn, table: str, column: str, ddl: str) -> bool:
+    """ALTER TABLE ... ADD COLUMN only when it is missing. Returns True when it was added."""
+    if column in _existing_columns(conn, table):
+        return False
+    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN `{column}` {ddl}"))
+    print(f"  + {table}.{column}")
+    return True
 
 
 def migrate() -> None:
@@ -135,6 +145,20 @@ def migrate() -> None:
                 "WHERE ri.received_quantity = 0 AND ro.status = 'RECEIVED'"
             )
         )
+
+        # 6. Shop & Staff Management: branch contact details and each person's branch.
+        _add_column(conn, "locations", "address", "VARCHAR(255) NULL")
+        _add_column(conn, "locations", "phone", "VARCHAR(30) NULL")
+        _add_column(conn, "users", "phone", "VARCHAR(30) NULL")
+        if _add_column(conn, "users", "location_id", "INT NULL"):
+            conn.execute(text("ALTER TABLE users ADD INDEX `ix_users_location_id` (`location_id`)"))
+            conn.execute(
+                text(
+                    "ALTER TABLE users ADD CONSTRAINT `fk_users_location` "
+                    "FOREIGN KEY (`location_id`) REFERENCES locations(id) ON DELETE SET NULL"
+                )
+            )
+            print("  + FK fk_users_location")
 
     print("Migration complete.")
 
