@@ -59,6 +59,8 @@ class UserOut(OutputModel):
     full_name: str
     email: str
     role: str = "CASHIER"
+    location_id: int | None = None
+    location_name: str | None = None
 
 
 class AuthOut(OutputModel):
