@@ -6,7 +6,7 @@ MVC role: Model. Each class owns its columns and table queries.
 from datetime import date, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text, or_, select
+from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text, func, or_, select
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.database.base import Base
@@ -103,9 +103,12 @@ class Sale(Base, Model, TimestampMixin):
         date_from: date | None = None,
         date_to: date | None = None,
         search: str | None = None,
+        cashier_user_id: int | None = None,
         limit: int = 100,
     ) -> list["Sale"]:
         statement = select(cls).order_by(cls.created_at.desc(), cls.id.desc())
+        if cashier_user_id is not None:
+            statement = statement.where(cls.cashier_user_id == cashier_user_id)
         if location_id is not None:
             statement = statement.where(cls.location_id == location_id)
         if status:
@@ -129,6 +132,17 @@ class Sale(Base, Model, TimestampMixin):
                 )
             )
         return list(db.scalars(statement.limit(limit)).unique().all())
+
+    @classmethod
+    def cashiers(cls, db: Session) -> list[tuple[int, str]]:
+        """SELECT every (user id, name) that has rung up a sale - feeds the cashier filter."""
+        rows = db.execute(
+            select(cls.cashier_user_id, func.max(cls.cashier_name))
+            .where(cls.cashier_user_id.is_not(None))
+            .group_by(cls.cashier_user_id)
+            .order_by(func.max(cls.cashier_name))
+        ).all()
+        return [(int(user_id), name) for user_id, name in rows]
 
     @classmethod
     def completed_since(

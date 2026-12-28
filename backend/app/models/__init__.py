@@ -7,6 +7,7 @@ from app.models.location import Location, LocationStock
 from app.models.product import Product
 from app.models.restock import RestockItem, RestockOrder
 from app.models.sale import Sale, SaleItem, SalePayment
+from app.models.sale_return import SaleReturn, SaleReturnItem
 from app.models.shipment import Shipment, ShipmentEvent, ShipmentNotification
 from app.models.stock import StockCount
 from app.models.transfer import StockTransfer, StockTransferItem
@@ -36,4 +37,6 @@ __all__ = [
     "Sale",
     "SaleItem",
     "SalePayment",
+    "SaleReturn",
+    "SaleReturnItem",
 ]

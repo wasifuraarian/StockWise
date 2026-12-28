@@ -41,6 +41,14 @@ class Location(Base, Model, TimestampMixin):
     kind: Mapped[str] = mapped_column(String(20), nullable=False, default=SHOP)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Shop & Staff Management: contact details shown on the branch card.
+    address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+
+    @classmethod
+    def find_by_name(cls, db: Session, name: str) -> "Location | None":
+        """SELECT one location by its (case-insensitive) name."""
+        return db.scalars(select(cls).where(func.lower(cls.name) == name.strip().lower())).first()
 
     @classmethod
     def all(cls, db: Session, *, include_inactive: bool = False) -> list["Location"]:
@@ -124,6 +132,20 @@ class LocationStock(Base, Model, TimestampMixin):
         ).all()
         stored = {product_id: quantity for product_id, quantity in rows}
         return {p.id: stored.get(p.id, 0) for p in products}
+
+    @classmethod
+    def total_units(cls, db: Session, location: Location) -> int:
+        """All units of all products recorded at one location."""
+        if location.is_primary:
+            total = db.scalar(select(func.coalesce(func.sum(Product.stock_quantity), 0))) or 0
+            held = db.scalar(select(func.coalesce(func.sum(cls.quantity), 0))) or 0
+            return max(0, int(total) - int(held))
+        return int(
+            db.scalar(
+                select(func.coalesce(func.sum(cls.quantity), 0)).where(cls.location_id == location.id)
+            )
+            or 0
+        )
 
     # ------------------------------------------------------------------ #
     # Writes (applied in memory; the caller's save() commits them)
