@@ -1,9 +1,9 @@
 -- StockWise - Shop & Inventory Management System (CSE470, Group 6)
 -- COMPLETE MySQL / MariaDB schema in ONE file, generated from backend/app/models.
 --
--- 29 tables: catalog, products, locations and per-location stock, stock counts,
+-- 31 tables: catalog, products, locations and per-location stock, stock counts,
 -- low-stock/expiry alerts with per-location thresholds and batches, restock orders, stock transfers between locations,
--- POS sales, suppliers and purchase orders, shipments, vehicles and drivers, users.
+-- POS sales, sales returns, suppliers and purchase orders, shipments, vehicles and drivers, users.
 --
 -- Use for a NEW / empty database. It DROPS and recreates every table below:
 --     mysql -u root -P 3307 < database/schema.sql
@@ -33,6 +33,8 @@ DROP TABLE IF EXISTS `stock_thresholds`;
 DROP TABLE IF EXISTS `stock_counts`;
 DROP TABLE IF EXISTS `stock_batches`;
 DROP TABLE IF EXISTS `sale_payments`;
+DROP TABLE IF EXISTS `sale_return_items`;
+DROP TABLE IF EXISTS `sale_returns`;
 DROP TABLE IF EXISTS `sale_items`;
 DROP TABLE IF EXISTS `purchase_order_items`;
 DROP TABLE IF EXISTS `location_stocks`;
@@ -77,6 +79,8 @@ CREATE TABLE locations (
 	kind VARCHAR(20) NOT NULL, 
 	is_primary BOOL NOT NULL, 
 	is_active BOOL NOT NULL, 
+	address VARCHAR(255), 
+	phone VARCHAR(30), 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
 	PRIMARY KEY (id), 
@@ -121,11 +125,15 @@ CREATE TABLE users (
 	is_active BOOL NOT NULL, 
 	`role` VARCHAR(30) NOT NULL DEFAULT 'CASHIER', 
 	last_login_at DATETIME, 
+	phone VARCHAR(30), 
+	location_id INTEGER, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
 	PRIMARY KEY (id), 
-	UNIQUE (email)
+	UNIQUE (email), 
+	FOREIGN KEY(location_id) REFERENCES locations (id) ON DELETE SET NULL
 );
+CREATE INDEX ix_users_location_id ON users (location_id);
 
 CREATE TABLE drivers (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
@@ -323,6 +331,47 @@ CREATE TABLE sale_items (
 );
 CREATE INDEX ix_sale_items_product_id ON sale_items (product_id);
 CREATE INDEX ix_sale_items_sale_id ON sale_items (sale_id);
+
+CREATE TABLE sale_returns (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	return_number VARCHAR(24) NOT NULL, 
+	sale_id INTEGER NOT NULL, 
+	location_id INTEGER NOT NULL, 
+	processed_by_user_id INTEGER, 
+	processed_by_name VARCHAR(120) NOT NULL, 
+	refund_method VARCHAR(20) NOT NULL, 
+	refund_amount NUMERIC(12, 2) NOT NULL, 
+	reason VARCHAR(255) NOT NULL, 
+	notes TEXT, 
+	created_at DATETIME NOT NULL DEFAULT (now()), 
+	updated_at DATETIME NOT NULL DEFAULT (now()), 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(sale_id) REFERENCES sales (id), 
+	FOREIGN KEY(location_id) REFERENCES locations (id), 
+	FOREIGN KEY(processed_by_user_id) REFERENCES users (id) ON DELETE SET NULL
+);
+CREATE INDEX ix_sale_returns_location_id ON sale_returns (location_id);
+CREATE UNIQUE INDEX ix_sale_returns_return_number ON sale_returns (return_number);
+CREATE INDEX ix_sale_returns_sale_id ON sale_returns (sale_id);
+
+CREATE TABLE sale_return_items (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	return_id INTEGER NOT NULL, 
+	sale_item_id INTEGER NOT NULL, 
+	product_id INTEGER NOT NULL, 
+	product_name VARCHAR(120) NOT NULL, 
+	sku VARCHAR(40) NOT NULL, 
+	unit_symbol VARCHAR(16), 
+	quantity INTEGER NOT NULL, 
+	line_refund NUMERIC(12, 2) NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(return_id) REFERENCES sale_returns (id) ON DELETE CASCADE, 
+	FOREIGN KEY(sale_item_id) REFERENCES sale_items (id), 
+	FOREIGN KEY(product_id) REFERENCES products (id)
+);
+CREATE INDEX ix_sale_return_items_product_id ON sale_return_items (product_id);
+CREATE INDEX ix_sale_return_items_return_id ON sale_return_items (return_id);
+CREATE INDEX ix_sale_return_items_sale_item_id ON sale_return_items (sale_item_id);
 
 CREATE TABLE sale_payments (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
