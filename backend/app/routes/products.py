@@ -7,11 +7,16 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.controllers.product_controller import ProductController
-from app.core.permissions import CATALOGUE_EDITORS, require_roles
+from app.core.permissions import CATALOGUE_EDITORS, STAFF_ROLES, require_roles
 from app.database.session import get_db
 from app.schemas.product import ProductCreate, ProductOut, ProductUpdate
 
-router = APIRouter(prefix="/products", tags=["Wasifur Rahman | Product Catalogue"])
+router = APIRouter(
+    prefix="/products",
+    tags=["Wasifur Rahman | Product Catalogue"],
+    # Suppliers and drivers are outside people: no access to stock or cost prices.
+    dependencies=[Depends(require_roles(*STAFF_ROLES, action="view products"))],
+)
 
 # Everyone signed in can browse; only authorised staff change the catalogue.
 can_edit = require_roles(*CATALOGUE_EDITORS, action="add, edit or remove products")

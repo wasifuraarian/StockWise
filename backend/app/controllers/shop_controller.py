@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError
 from app.models.location import Location, LocationStock
+from app.models.transfer import OPEN_TRANSFER_STATUSES, StockTransfer
 from app.models.user import User
 from app.schemas.staff import ShopCreate, ShopUpdate
 from app.views.staff_view import render_shop
@@ -54,6 +55,16 @@ class ShopController:
         if changes.get("is_active") is False and location.is_active:
             if location.is_primary:
                 raise ConflictError("The main warehouse cannot be deactivated.")
+            if any(location_id == location.id for _, location_id in StockTransfer.incoming_units(self.db)) or (
+                StockTransfer.count_where(
+                    self.db,
+                    StockTransfer.source_location_id == location.id,
+                    StockTransfer.status.in_(OPEN_TRANSFER_STATUSES),
+                )
+            ):
+                raise ConflictError(
+                    f"{location.name} has a transfer that is still open. Finish or cancel it first."
+                )
             units = LocationStock.total_units(self.db, location)
             if units > 0:
                 raise ConflictError(

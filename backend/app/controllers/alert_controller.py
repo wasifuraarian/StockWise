@@ -13,7 +13,9 @@ batches and keeps the alerts table in step, so every change here ends with a syn
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.permissions import ensure_own_location
 from app.models.alert import Alert, StockBatch, StockThreshold
+from app.models.batch_moves import trim_batches
 from app.models.location import Location, LocationStock
 from app.models.product import Product
 from app.schemas.alert import BatchCreate, BatchUpdate, ThresholdSet
@@ -159,7 +161,8 @@ class BatchController:
             batches = [batch for batch in batches if batch.status != "EMPTY"]
         return render_batches(batches)
 
-    def store(self, payload: BatchCreate) -> dict:
+    def store(self, payload: BatchCreate, user=None) -> dict:
+        ensure_own_location(user, payload.location_id)
         product = self._product(payload.product_id)
         location = self._location(payload.location_id)
         if StockBatch.number_exists(self.db, product.id, location.id, payload.batch_number):
@@ -172,8 +175,9 @@ class BatchController:
         _sync(self.db)
         return render_batch(batch)
 
-    def update(self, batch_id: int, payload: BatchUpdate) -> dict:
+    def update(self, batch_id: int, payload: BatchUpdate, user=None) -> dict:
         batch = self._batch(batch_id)
+        ensure_own_location(user, batch.location_id)
         data = payload.model_dump(exclude_unset=True)
         if "batch_number" in data and StockBatch.number_exists(
             self.db, batch.product_id, batch.location_id, data["batch_number"], exclude_id=batch.id
@@ -181,13 +185,15 @@ class BatchController:
             raise ConflictError(f"Batch '{data['batch_number']}' already exists for this product here")
         self._check_dates(data.get("received_on", batch.received_on), data.get("expiry_date", batch.expiry_date))
         if "quantity" in data:
-            self._check_quantity(batch.product, batch.location, data["quantity"])
+            self._check_quantity(batch.product, batch.location, data["quantity"], batch.id)
         batch.update(self.db, data)
         _sync(self.db)
         return render_batch(batch)
 
-    def destroy(self, batch_id: int) -> None:
-        self._batch(batch_id).delete(self.db)
+    def destroy(self, batch_id: int, user=None) -> None:
+        batch = self._batch(batch_id)
+        ensure_own_location(user, batch.location_id)
+        batch.delete(self.db)
         _sync(self.db)
 
     # ------------------------------------------------------------------ #
@@ -221,11 +227,19 @@ class BatchController:
         if received_on is not None and received_on > expiry_date:
             raise ValidationError("A batch cannot be received after its expiry date.")
 
-    def _check_quantity(self, product: Product, location: Location, quantity: int) -> None:
-        """A single batch cannot hold more than the stock recorded at its location."""
+    def _check_quantity(
+        self, product: Product, location: Location, quantity: int, exclude_id: int | None = None
+    ) -> None:
+        """All batches together cannot hold more than the stock recorded at the location."""
         recorded = LocationStock.quantity_at(self.db, product, location)
-        if quantity > recorded:
+        trim_batches(self.db, product.id, location.id, recorded)
+        others = sum(
+            batch.quantity
+            for batch in StockBatch.listing(self.db, product_id=product.id, location_id=location.id)
+            if batch.id != exclude_id
+        )
+        if others + quantity > recorded:
             raise ConflictError(
                 f"{location.name} has only {recorded} of {product.name} recorded, "
-                f"so a batch of {quantity} is not possible."
+                f"and {others} are already in other batches, so a batch of {quantity} is not possible."
             )

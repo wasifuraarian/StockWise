@@ -11,6 +11,7 @@ Three tables:
 """
 
 from datetime import date, datetime
+from types import SimpleNamespace
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, select
 from sqlalchemy.exc import IntegrityError
@@ -141,7 +142,6 @@ class Alert(Base, Model, TimestampMixin):
         products = list(db.scalars(select(Product).where(Product.is_active.is_(True))).all())
         thresholds = StockThreshold.lookup(db)
         batches = StockBatch.live_by_pair(db)
-        batched_products = {product_id for product_id, _ in batches}
         existing = {
             (item.product_id, item.location_id, item.alert_type): item
             for item in db.scalars(select(cls)).all()
@@ -169,9 +169,14 @@ class Alert(Base, Model, TimestampMixin):
                                        quantity, threshold, None, None))
 
                 if quantity > 0 and product.track_expiry:
-                    if product.id in batched_products:
-                        conditions.extend(cls._batch_conditions(
-                            product, location, quantity, batches.get((product.id, location.id), []), today))
+                    rows = batches.get((product.id, location.id), [])
+                    if rows:
+                        unbatched = quantity - sum(batch.quantity for batch in rows)
+                        if unbatched > 0 and product.expiry_date:
+                            rows = rows + [SimpleNamespace(
+                                batch_number="(no batch)", quantity=unbatched,
+                                expiry_date=product.expiry_date)]
+                        conditions.extend(cls._batch_conditions(product, location, quantity, rows, today))
                     elif product.expiry_date:
                         days = (product.expiry_date - today).days
                         if days < 0:

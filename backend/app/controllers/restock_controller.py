@@ -31,6 +31,7 @@ from app.core.permissions import (
 )
 from app.core.product_helpers import lock_products
 from app.models.alert import Alert
+from app.models.batch_moves import deliver_batches, send_batches
 from app.models.location import Location, LocationStock, SHOP, WAREHOUSE
 from app.models.product import Product
 from app.models.restock import RestockItem, RestockOrder
@@ -390,6 +391,7 @@ class RestockOrderController:
         # ---- apply ----
         order.source_location_id = source_location.id
         for item, product, delta in planned:
+            send_batches(self.db, "RESTOCK", item.id, product, source_location, delta)
             LocationStock.apply_delta(self.db, product, source_location, -delta)
             item.dispatched_quantity += delta
             if item.approved_quantity is None:
@@ -491,6 +493,7 @@ class RestockOrderController:
         for item, product, delta in planned:
             if dest_location is not None:
                 LocationStock.apply_delta(self.db, product, dest_location, delta)
+                deliver_batches(self.db, "RESTOCK", item.id, product, dest_location, delta)
             else:
                 product.adjust_stock(delta)
             if item.approved_quantity is None:

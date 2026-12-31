@@ -35,3 +35,10 @@ class TransferReceive(BaseModel):
         description="Return the units that did not arrive to the sending location and close the transfer.",
     )
     notes: str | None = Field(default=None, max_length=500)
+
+    @field_validator("items")
+    @classmethod
+    def _no_repeats(cls, value):
+        if value and len({entry.item_id for entry in value}) != len(value):
+            raise ValueError("each transfer item can appear only once")
+        return value

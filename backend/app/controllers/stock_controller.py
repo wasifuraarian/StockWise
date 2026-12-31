@@ -13,9 +13,12 @@ Workflow
 
 from datetime import datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.permissions import ensure_own_location
+from app.core.product_helpers import lock_products
 from app.models.location import Location, LocationStock
 from app.models.product import Product
 from app.models.stock import APPROVED, MATCHED, PENDING, REJECTED, STATUSES, StockCount
@@ -99,6 +102,7 @@ class StockController:
     # ------------------------------------------------------------------ #
     def store(self, payload: StockCountCreate, user: User) -> dict:
         """POST /api/stock/counts - count one product at a location."""
+        ensure_own_location(user, payload.location_id)
         location = self._location(payload.location_id)
         product = self._product(payload.product_id)
         record = self._record(location, product, payload.counted_quantity, payload.reason, user)
@@ -108,6 +112,7 @@ class StockController:
 
     def store_batch(self, payload: StockCountBatch, user: User) -> dict:
         """POST /api/stock/counts/batch - submit a whole count sheet for a location."""
+        ensure_own_location(user, payload.location_id)
         location = self._location(payload.location_id)
         records = []
         for line in payload.lines:
@@ -127,6 +132,8 @@ class StockController:
         """POST /api/stock/counts/{id}/approve - apply the adjustment to the stock level."""
         record = self._pending_count(count_id)
         product, location = record.product, record.location
+        lock_products(self.db, [product.id])
+        self.db.refresh(product)
 
         current = LocationStock.quantity_at(self.db, product, location)
         if current + record.difference < 0:
@@ -193,6 +200,9 @@ class StockController:
         record.review_note = (note or "").strip() or None
 
     def _pending_count(self, count_id: int) -> StockCount:
+        # Row lock: a second approve or reject waits, then sees the new status.
+        self.db.execute(select(StockCount.id).where(StockCount.id == count_id).with_for_update()).all()
+        self.db.expire_all()
         record = StockCount.find(self.db, count_id)
         if record is None:
             raise NotFoundError(f"Stock count #{count_id} was not found")

@@ -58,7 +58,7 @@ class InventoryController:
                         "quantity": qty,
                         "incoming": coming,
                         "minimum": minimum,
-                        "below_minimum": minimum is not None and qty < minimum,
+                        "below_minimum": minimum is not None and qty <= minimum,
                     }
                 )
             status = (
