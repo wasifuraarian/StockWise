@@ -10,6 +10,8 @@ Alerts are never typed in. Alert.synchronize() compares the stock with the thres
 batches and keeps the alerts table in step, so every change here ends with a synchronize.
 """
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
@@ -27,6 +29,8 @@ from app.views.alert_view import (
     render_threshold_rows,
 )
 
+logger = logging.getLogger(__name__)
+
 ALERT_TYPES = ("LOW_STOCK", "OUT_OF_STOCK", "EXPIRING", "EXPIRED")
 BATCH_STATUSES = ("OK", "EXPIRING", "EXPIRED", "EMPTY")
 
@@ -37,6 +41,7 @@ def _sync(db: Session) -> None:
         Alert.synchronize(db)
     except Exception:
         db.rollback()
+        logger.exception("Alert synchronization failed after an inventory change")
 
 
 class AlertController:
@@ -193,6 +198,11 @@ class BatchController:
     def destroy(self, batch_id: int, user=None) -> None:
         batch = self._batch(batch_id)
         ensure_own_location(user, batch.location_id)
+        if batch.quantity > 0:
+            raise ConflictError(
+                f"Batch '{batch.batch_number}' still has {batch.quantity} unit(s). "
+                "Record the stock movement or set the batch quantity to zero before deleting it."
+            )
         batch.delete(self.db)
         _sync(self.db)
 

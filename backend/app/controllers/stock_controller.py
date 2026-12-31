@@ -105,6 +105,10 @@ class StockController:
         ensure_own_location(user, payload.location_id)
         location = self._location(payload.location_id)
         product = self._product(payload.product_id)
+        # Serialize counts for the same product. The lock is held until commit, so
+        # a concurrent request re-checks pending_exists after the first request finishes.
+        lock_products(self.db, [product.id])
+        self.db.refresh(product)
         record = self._record(location, product, payload.counted_quantity, payload.reason, user)
         self.db.commit()
         self.db.refresh(record)
@@ -114,9 +118,15 @@ class StockController:
         """POST /api/stock/counts/batch - submit a whole count sheet for a location."""
         ensure_own_location(user, payload.location_id)
         location = self._location(payload.location_id)
+        products = [self._product(line.product_id) for line in payload.lines]
+        # Acquire locks in sorted order to avoid deadlocks when two count sheets
+        # contain overlapping products in different orders.
+        lock_products(self.db, [product.id for product in products])
+        for product in products:
+            self.db.refresh(product)
+
         records = []
-        for line in payload.lines:
-            product = self._product(line.product_id)
+        for line, product in zip(payload.lines, products):
             records.append(
                 self._record(location, product, line.counted_quantity, payload.reason, user)
             )
@@ -136,9 +146,15 @@ class StockController:
         self.db.refresh(product)
 
         current = LocationStock.quantity_at(self.db, product, location)
+        if current != record.system_quantity:
+            raise ConflictError(
+                f"Stock at {location.name} changed after this count: it was "
+                f"{record.system_quantity} when counted and is now {current}. "
+                "Reject this adjustment and count the product again."
+            )
         if current + record.difference < 0:
             raise ConflictError(
-                f"Stock at {location.name} changed since this count (now {current}). "
+                f"The adjustment would make stock at {location.name} negative (now {current}). "
                 "Reject it and count the product again."
             )
 

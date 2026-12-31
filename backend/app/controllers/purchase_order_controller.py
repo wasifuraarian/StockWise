@@ -217,7 +217,9 @@ class PurchaseOrderController:
             raise ValidationError("Enter at least 1 unit received.")
 
         now = datetime.now()
-        on_time = order.expected_date is None or now.date() <= order.expected_date
+        # Without a promised date, timeliness cannot be verified. Store False for
+        # the non-null receipt column, but exclude this receipt from performance metrics.
+        on_time = order.expected_date is not None and now.date() <= order.expected_date
         receipt = GoodsReceipt(
             receipt_number=GoodsReceipt.next_number(self.db, GoodsReceipt.receipt_number, "GRN"),
             received_by=user.full_name[:80] if user else None,
@@ -248,7 +250,8 @@ class PurchaseOrderController:
         self.db.commit()
         self.db.refresh(order)
 
-        self._rate_supplier_safely(supplier, on_time)
+        if order.expected_date is not None:
+            self._rate_supplier_safely(supplier, on_time)
         self._sync_alerts_safely()
         return render_order(self._order(order_id))
 
