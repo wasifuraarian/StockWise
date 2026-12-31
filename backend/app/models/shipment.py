@@ -13,6 +13,7 @@ from app.database.base import Base
 from app.models.base import Model, TimestampMixin
 from app.models.fleet import Driver, Vehicle
 from app.models.location import Location
+from app.models.purchase_order import PurchaseOrder  # noqa: F401 (registers the FK target table)
 
 # Order matters: a shipment moves one step at a time, left to right.
 SHIPMENT_STATUSES = ("PACKED", "DISPATCHED", "IN_TRANSIT", "DELIVERED")
@@ -50,6 +51,18 @@ class Shipment(Base, Model, TimestampMixin):
     notifications: Mapped[list["ShipmentNotification"]] = relationship(
         back_populates="shipment", cascade="all, delete-orphan", lazy="select"
     )
+    # A supplier -> warehouse delivery that carries a purchase order's goods.
+    po_link: Mapped["ShipmentPurchaseOrder | None"] = relationship(
+        back_populates="shipment", cascade="all, delete-orphan", uselist=False, lazy="joined"
+    )
+
+    @property
+    def purchase_order_id(self) -> int | None:
+        return self.po_link.purchase_order_id if self.po_link else None
+
+    @property
+    def po_number(self) -> str | None:
+        return self.po_link.po_number if self.po_link else None
 
     @property
     def origin(self) -> str:
@@ -101,6 +114,25 @@ class Shipment(Base, Model, TimestampMixin):
         return cls.count_where(
             db, cls.vehicle_id == vehicle_id, cls.status.in_(("DISPATCHED", "IN_TRANSIT"))
         )
+
+
+class ShipmentPurchaseOrder(Base):
+    """Which purchase order a supplier shipment is delivering (one row per such shipment).
+
+    A separate small table, so the shared `shipments` table needs no new column.
+    """
+
+    __tablename__ = "shipment_purchase_orders"
+
+    shipment_id: Mapped[int] = mapped_column(
+        ForeignKey("shipments.id", ondelete="CASCADE"), primary_key=True
+    )
+    purchase_order_id: Mapped[int] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    po_number: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    shipment: Mapped[Shipment] = relationship(back_populates="po_link")
 
 
 class ShipmentEvent(Base):

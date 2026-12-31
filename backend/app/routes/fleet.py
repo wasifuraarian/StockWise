@@ -10,7 +10,7 @@ from app.controllers.driver_controller import DriverController
 from app.controllers.vehicle_controller import VehicleController
 from app.core.permissions import OWNER, WAREHOUSE_MANAGER, require_roles
 from app.database.session import get_db
-from app.routes import shipments
+from app.routes import invoices, shipments, supplier_returns
 from app.schemas.fleet import (
     AssignDriver,
     DriverCreate,
@@ -113,3 +113,7 @@ def delete_driver(driver_id: int, db: Session = Depends(get_db)):
 
 # Shipment Tracking & Delivery Planning (served under /api/fleet/shipments).
 router.include_router(shipments.router)
+# Supplier Invoices & Payments (Feature 18) and Returns to Supplier (Feature 20).
+router.include_router(invoices.router)
+router.include_router(invoices.balances_router)
+router.include_router(supplier_returns.router)

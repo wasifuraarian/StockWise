@@ -19,6 +19,7 @@ from app.schemas.shipment import (
     DriverProfileOut,
     LocationBrief,
     NotificationOut,
+    PoShipmentOption,
     ShipmentCreate,
     ShipmentOut,
     ShipmentPlan,
@@ -40,6 +41,13 @@ can_see_alerts = require_roles(
 @router.get("", response_model=list[ShipmentOut], dependencies=[Depends(can_manage)])
 def list_shipments(db: Session = Depends(get_db)):
     return ShipmentController(db).index()
+
+
+@router.get(
+    "/purchase-orders", response_model=list[PoShipmentOption], dependencies=[Depends(can_manage)]
+)
+def list_open_purchase_orders(db: Session = Depends(get_db)):
+    return ShipmentController(db).purchase_orders()
 
 
 @router.get("/locations", response_model=list[LocationBrief], dependencies=[Depends(can_manage)])

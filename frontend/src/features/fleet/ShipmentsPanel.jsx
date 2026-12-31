@@ -5,7 +5,7 @@ import { api } from '../../services/client';
 import DriverSchedule from './DriverSchedule';
 import ReceiverNotifications from './ReceiverNotifications';
 
-const blank = { source: 'WAREHOUSE', origin_location_id: '', origin_supplier: '', destination_location_id: '', weight_kg: '' };
+const blank = { source: 'WAREHOUSE', origin_location_id: '', purchase_order_id: '', destination_location_id: '', weight_kg: '' };
 const STAGES = ['PACKED', 'DISPATCHED', 'IN_TRANSIT', 'DELIVERED'];
 
 export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
@@ -13,20 +13,23 @@ export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
   const [shipments, setShipments] = useState([]);
   const [locations, setLocations] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [orders, setOrders] = useState([]);
   const [form, setForm] = useState(blank);
   const [plans, setPlans] = useState({});
   const { setError, setNotice } = useFeedback();
 
   const load = useCallback(async () => {
     try {
-      const [shipmentList, locationList, notificationList] = await Promise.all([
+      const [shipmentList, locationList, notificationList, orderList] = await Promise.all([
         api.get('/fleet/shipments'),
         api.get('/fleet/shipments/locations'),
         api.get('/fleet/shipments/notifications'),
+        api.get('/fleet/shipments/purchase-orders'),
       ]);
       setShipments(shipmentList);
       setLocations(locationList);
       setNotifications(notificationList);
+      setOrders(orderList);
     } catch (err) {
       setError(err.message);
     }
@@ -51,17 +54,19 @@ export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
 
   const fromWarehouse = form.source === 'WAREHOUSE';
   const warehouses = locations.filter((location) => location.kind === 'WAREHOUSE');
-  const receivers = locations.filter((location) => location.kind === (fromWarehouse ? 'SHOP' : 'WAREHOUSE'));
+  const shops = locations.filter((location) => location.kind === 'SHOP');
+  const chosenOrder = orders.find((order) => String(order.id) === String(form.purchase_order_id));
   const setForm2 = (patch) => setForm({ ...form, ...patch });
 
   const create = async (event) => {
     event.preventDefault();
-    const payload = {
-      origin_location_id: fromWarehouse ? Number(form.origin_location_id) : null,
-      origin_supplier: fromWarehouse ? null : form.origin_supplier.trim(),
-      destination_location_id: Number(form.destination_location_id),
-      weight_kg: Number(form.weight_kg),
-    };
+    const payload = fromWarehouse
+      ? {
+          origin_location_id: Number(form.origin_location_id),
+          destination_location_id: Number(form.destination_location_id),
+          weight_kg: Number(form.weight_kg),
+        }
+      : { purchase_order_id: Number(form.purchase_order_id), weight_kg: Number(form.weight_kg) };
     if (await run(() => api.post('/fleet/shipments', payload), 'Shipment created')) setForm(blank);
   };
 
@@ -111,7 +116,7 @@ export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
                 onChange={(event) => setForm({ ...blank, source: event.target.value })}
               >
                 <option value="WAREHOUSE">Warehouse to shop</option>
-                <option value="SUPPLIER">Supplier to warehouse</option>
+                <option value="SUPPLIER">Supplier to warehouse (purchase order)</option>
               </Select>
             </Field>
             {fromWarehouse ? (
@@ -124,18 +129,29 @@ export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
                 </Select>
               </Field>
             ) : (
-              <Field label="From (supplier name)">
-                <Input required value={form.origin_supplier} onChange={(event) => setForm2({ origin_supplier: event.target.value })} />
+              <Field label="Purchase order being delivered">
+                <Select required value={form.purchase_order_id} onChange={(event) => setForm2({ purchase_order_id: event.target.value })}>
+                  <option value="">{orders.length ? 'Choose…' : 'No sent order is waiting for goods'}</option>
+                  {orders.map((order) => (
+                    <option key={order.id} value={order.id}>{order.po_number} · {order.supplier_name} · {order.total_quantity} units</option>
+                  ))}
+                </Select>
               </Field>
             )}
-            <Field label={fromWarehouse ? 'To (shop)' : 'To (warehouse)'}>
-              <Select required value={form.destination_location_id} onChange={(event) => setForm2({ destination_location_id: event.target.value })}>
-                <option value="">Choose…</option>
-                {receivers.map((location) => (
-                  <option key={location.id} value={location.id}>{location.name}</option>
-                ))}
-              </Select>
-            </Field>
+            {fromWarehouse ? (
+              <Field label="To (shop)">
+                <Select required value={form.destination_location_id} onChange={(event) => setForm2({ destination_location_id: event.target.value })}>
+                  <option value="">Choose…</option>
+                  {shops.map((location) => (
+                    <option key={location.id} value={location.id}>{location.name}</option>
+                  ))}
+                </Select>
+              </Field>
+            ) : (
+              <Field label="Route">
+                <Input readOnly value={chosenOrder ? `${chosenOrder.supplier_name} → ${chosenOrder.location_name}` : 'Choose a purchase order'} />
+              </Field>
+            )}
             <Field label="Weight (kg)">
               <Input required type="number" min="1" value={form.weight_kg} onChange={(event) => setForm2({ weight_kg: event.target.value })} />
             </Field>
@@ -162,6 +178,7 @@ export default function ShipmentsPanel({ vehicles, drivers, onChanged }) {
                             <span className="route-line" aria-hidden="true" />
                             <span>{s.destination}</span>
                             <span className="mono muted">· {s.weight_kg} kg</span>
+                            {s.po_number && <span className="mono muted">· order {s.po_number}</span>}
                           </div>
                         </td>
                         <td>

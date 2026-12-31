@@ -5,6 +5,7 @@ from app.schemas.shipment import (
     DriverProfileOut,
     LocationBrief,
     NotificationOut,
+    PoShipmentOption,
     ShipmentOut,
     VehicleBrief,
 )
@@ -38,6 +39,21 @@ def render_profile(driver, vehicle, email, today: list[Shipment], upcoming: list
 
 def render_notifications(items: list[ShipmentNotification]) -> list[dict]:
     return [bind(NotificationOut, item) for item in items]
+
+
+def render_po_options(orders: list) -> list[dict]:
+    return [
+        PoShipmentOption(
+            id=o.id,
+            po_number=o.po_number,
+            status=o.status,
+            supplier_name=o.supplier_name,
+            location_id=o.location_id,
+            location_name=o.location_name,
+            total_quantity=o.total_quantity,
+        ).model_dump(mode="json")
+        for o in orders
+    ]
 
 
 def render_locations(locations: list) -> list[dict]:

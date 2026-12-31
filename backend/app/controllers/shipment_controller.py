@@ -12,21 +12,28 @@ from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.permissions import DRIVER, ForbiddenError
 from app.models.fleet import Driver, Vehicle
 from app.models.location import SHOP, WAREHOUSE, Location
+from app.models.purchase_order import PurchaseOrder
 from app.models.shipment import (
     SHIPMENT_STATUSES,
     Shipment,
     ShipmentEvent,
     ShipmentNotification,
+    ShipmentPurchaseOrder,
 )
 from app.models.user import User
 from app.schemas.shipment import ShipmentCreate, ShipmentPlan
 from app.views.shipment_view import (
     render_locations,
     render_notifications,
+    render_po_options,
     render_profile,
     render_shipment,
     render_shipments,
 )
+
+
+# Purchase orders whose goods can still be on their way to the warehouse.
+OPEN_ORDER_STATUSES = ("SENT", "PARTIALLY_RECEIVED")
 
 
 class ShipmentController:
@@ -40,13 +47,40 @@ class ShipmentController:
         """GET /api/fleet/shipments/locations - warehouses and shops to pick from."""
         return render_locations(Location.ensure_defaults(self.db))
 
+    def purchase_orders(self) -> list[dict]:
+        """GET .../shipments/purchase-orders - sent orders whose goods are still on the way."""
+        orders = []
+        for status in OPEN_ORDER_STATUSES:
+            orders += PurchaseOrder.all(self.db, status_filter=status, limit=100)
+        orders.sort(key=lambda order: order.id, reverse=True)
+        return render_po_options(orders)
+
     def index(self) -> list[dict]:
         return render_shipments(Shipment.all(self.db))
 
     def store(self, payload: ShipmentCreate) -> dict:
         """Create a packed shipment. Only supplier -> warehouse and warehouse -> shop exist."""
-        destination = self._location(payload.destination_location_id)
-        if payload.origin_location_id is not None:
+        order = None
+        if payload.purchase_order_id is not None:
+            order = PurchaseOrder.find(self.db, payload.purchase_order_id)
+            if order is None:
+                raise NotFoundError("Purchase order was not found")
+            if order.status not in OPEN_ORDER_STATUSES:
+                raise ConflictError(
+                    f"{order.po_number} is {order.status.replace('_', ' ').lower()}; goods can only "
+                    "be shipped for an order that was sent and is not fully received yet."
+                )
+            if payload.destination_location_id not in (None, order.location_id):
+                raise ValidationError("The destination must be the warehouse on the purchase order")
+            destination = self._location(order.location_id)
+        else:
+            destination = self._location(payload.destination_location_id)
+        if order is not None:
+            if destination.kind != WAREHOUSE:
+                raise ValidationError("A supplier shipment must be delivered to a warehouse")
+            origin_name = order.supplier_name
+            payload.origin_supplier = order.supplier_name[:100]
+        elif payload.origin_location_id is not None:
             origin = self._location(payload.origin_location_id)
             if origin.kind != WAREHOUSE or destination.kind != SHOP:
                 raise ValidationError("A warehouse shipment must go from a warehouse to a shop")
@@ -57,11 +91,22 @@ class ShipmentController:
             origin_name = payload.origin_supplier
 
         number = Shipment.next_number(self.db, Shipment.shipment_number, "SHP")
-        shipment = Shipment(shipment_number=number, **payload.model_dump())
+        shipment = Shipment(
+            shipment_number=number,
+            origin_location_id=payload.origin_location_id,
+            origin_supplier=payload.origin_supplier,
+            destination_location_id=destination.id,
+            weight_kg=payload.weight_kg,
+        )
+        if order is not None:
+            shipment.po_link = ShipmentPurchaseOrder(
+                purchase_order_id=order.id, po_number=order.po_number
+            )
         shipment.events.append(ShipmentEvent(status="PACKED"))
         self._notify(
             shipment,
-            f"{number} packed at {origin_name} for {destination.name} ({shipment.weight_kg} kg)",
+            f"{number} packed at {origin_name} for {destination.name} ({shipment.weight_kg} kg)"
+            + (f" - order {order.po_number}" if order else ""),
         )
         return render_shipment(shipment.save(self.db))
 
@@ -79,11 +124,15 @@ class ShipmentController:
             raise ConflictError(f"This delivery is planned for {shipment.delivery_date}")
 
         shipment.events.append(ShipmentEvent(status=target))
-        self._notify(
-            shipment,
+        message = (
             f"{shipment.shipment_number} is now {target.replace('_', ' ').lower()}: "
-            f"{shipment.origin} -> {shipment.destination}",
+            f"{shipment.origin} -> {shipment.destination}"
         )
+        if shipment.po_number:
+            message += f" (order {shipment.po_number})"
+            if target == "DELIVERED":
+                message += f". Record the goods receipt on {shipment.po_number}."
+        self._notify(shipment, message)
         shipment.update(self.db, {"status": target})
 
         # Keep the fleet status in step with what is on the road.
