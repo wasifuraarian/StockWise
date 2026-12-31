@@ -13,6 +13,7 @@ from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.catalog import Brand, Category, Unit
 from app.models.product import Product
 from app.models.stock import StockCount
+from app.models.transfer import StockTransfer
 from app.schemas.product import ProductCreate, ProductUpdate
 from app.views.product_view import render_product, render_products
 
@@ -87,21 +88,34 @@ class ProductController:
             raise ConflictError(f"SKU '{data['sku']}' already exists")
         self._check_references(data)
         self._apply_expiry_rules(data, existing=product)
+        if data.get("is_active") is False and product.is_active:
+            self._ensure_removable(product)
         return render_product(product.update(self.db, data))
 
     def destroy(self, product_id: int) -> dict:
         """DELETE /api/products/{id} - soft delete, the row stays for reporting."""
         product = self._product(product_id)
-        if StockCount.pending_for_product(self.db, product.id):
-            raise ConflictError(
-                f"'{product.name}' has a stock count waiting for owner approval; "
-                "resolve it before removing the product"
-            )
+        self._ensure_removable(product)
         return render_product(product.update(self.db, {"is_active": False}))
 
     # ------------------------------------------------------------------ #
     # Business rules / request helpers
     # ------------------------------------------------------------------ #
+    def _ensure_removable(self, product: Product) -> None:
+        on_road = StockTransfer.incoming_units(self.db)
+        if any(product_id == product.id for product_id, _ in on_road):
+            raise ConflictError(f"'{product.name}' is in a transfer that has not arrived yet")
+        if product.stock_quantity > 0:
+            raise ConflictError(
+                f"'{product.name}' still has {product.stock_quantity} unit(s) in stock; "
+                "sell, return or count it down to zero first"
+            )
+        if StockCount.pending_for_product(self.db, product.id):
+            raise ConflictError(
+                f"'{product.name}' has a stock count waiting for owner approval; "
+                "resolve it before removing the product"
+            )
+
     def _product(self, product_id: int) -> Product:
         product = Product.find(self.db, product_id)
         if product is None:

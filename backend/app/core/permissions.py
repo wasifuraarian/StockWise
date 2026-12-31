@@ -75,6 +75,12 @@ class ForbiddenError(DomainError):
     status_code = 403
 
 
+def ensure_own_location(user: User | None, location_id: int) -> None:
+    """A shop manager may only act for the branch they are assigned to."""
+    if user is not None and (user.role or CASHIER).upper() == SHOP_MANAGER and user.location_id != location_id:
+        raise ForbiddenError("A shop manager can only do this for their own branch.")
+
+
 def require_roles(*roles: str, action: str = "do this"):
     """Router dependency: only the listed roles pass, everybody else gets a 403."""
 

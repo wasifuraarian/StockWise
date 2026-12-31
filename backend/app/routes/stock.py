@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.controllers.stock_controller import StockController
-from app.core.permissions import COUNT_APPROVERS, COUNT_RECORDERS, require_roles
+from app.core.permissions import COUNT_APPROVERS, COUNT_RECORDERS, STAFF_ROLES, require_roles
 from app.database.session import get_db
 from app.models.user import User
 from app.schemas.stock import (
@@ -22,7 +22,9 @@ from app.schemas.stock import (
 )
 
 router = APIRouter(
-    prefix="/stock", tags=["Wasifur Rahman | Stock Count & Adjustment"]
+    prefix="/stock",
+    tags=["Wasifur Rahman | Stock Count & Adjustment"],
+    dependencies=[Depends(require_roles(*STAFF_ROLES, action="view stock"))],
 )
 
 can_count = require_roles(*COUNT_RECORDERS, action="record a stock count")

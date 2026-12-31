@@ -49,7 +49,12 @@ class InventoryController:
             for loc in locations:
                 qty = quantities[loc.id].get(product.id, 0)
                 coming = incoming.get((product.id, loc.id), 0)
-                minimum = thresholds.get((product.id, loc.id))
+                custom_minimum = thresholds.get((product.id, loc.id))
+                minimum = (
+                    custom_minimum
+                    if custom_minimum is not None
+                    else (product.reorder_level or 0)
+                )
                 on_hand += qty
                 on_road += coming
                 cells.append(
@@ -58,11 +63,17 @@ class InventoryController:
                         "quantity": qty,
                         "incoming": coming,
                         "minimum": minimum,
-                        "below_minimum": minimum is not None and qty < minimum,
+                        "is_custom_minimum": custom_minimum is not None,
+                        "below_minimum": qty <= minimum,
                     }
                 )
+            # A product can be low at one branch even when company-wide stock is high.
             status = (
-                "OUT" if on_hand <= 0 else "LOW" if on_hand <= (product.reorder_level or 0) else "OK"
+                "OUT"
+                if on_hand <= 0
+                else "LOW"
+                if any(cell["below_minimum"] for cell in cells)
+                else "OK"
             )
             rows.append(
                 {

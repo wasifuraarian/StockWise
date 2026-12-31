@@ -12,8 +12,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.permissions import ensure_own_location
 from app.core.product_helpers import lock_products
 from app.models.alert import Alert
+from app.models.batch_moves import deliver_batches, send_batches
 from app.models.location import Location, LocationStock
 from app.models.product import Product
 from app.models.transfer import (
@@ -72,6 +74,7 @@ class TransferController:
         raise ConflictError("Could not create the transfer. Please try again.")
 
     def _store_once(self, payload: TransferCreate, user: User | None) -> dict:
+        ensure_own_location(user, payload.source_location_id)
         source = self._location(payload.source_location_id)
         destination = self._location(payload.destination_location_id)
         if source.id == destination.id:
@@ -107,11 +110,14 @@ class TransferController:
             sent_at=datetime.now(),
         )
         for product, quantity, note in planned:
-            LocationStock.apply_delta(self.db, product, source, -quantity)
             transfer.items.append(
                 StockTransferItem(product_id=product.id, quantity=quantity, note=note)
             )
         self.db.add(transfer)
+        self.db.flush()  # gives every item an id for its batches
+        for item, (product, quantity, _) in zip(transfer.items, planned):
+            send_batches(self.db, "TRANSFER", item.id, product, source, quantity)
+            LocationStock.apply_delta(self.db, product, source, -quantity)
         self.db.commit()
         self.db.refresh(transfer)
         self._sync_alerts_safely()
@@ -131,6 +137,7 @@ class TransferController:
         transfer = self._locked_transfer(transfer_id)
         if not transfer.is_open:
             raise ConflictError(f"Cannot receive a transfer in {transfer.status} status.")
+        ensure_own_location(user, transfer.destination_location_id)
 
         destination = Location.find(self.db, transfer.destination_location_id)
         source = Location.find(self.db, transfer.source_location_id)
@@ -166,15 +173,16 @@ class TransferController:
 
         for item, product, delta in planned:
             LocationStock.apply_delta(self.db, product, destination, delta)
+            deliver_batches(self.db, "TRANSFER", item.id, product, destination, delta)
             item.received_quantity += delta
 
         if payload.close_short:
             for item in transfer.items:
                 missing = item.outstanding_quantity
                 if missing > 0:
-                    LocationStock.apply_delta(
-                        self.db, self._product(item.product_id), source, missing
-                    )
+                    product = self._product(item.product_id)
+                    LocationStock.apply_delta(self.db, product, source, missing)
+                    deliver_batches(self.db, "TRANSFER", item.id, product, source, missing)
                     item.returned_quantity += missing
 
         transfer.status = "RECEIVED" if transfer.total_outstanding == 0 else "PARTIALLY_RECEIVED"
@@ -200,12 +208,15 @@ class TransferController:
                 "Only a transfer where nothing has been received can be cancelled. "
                 "If part of it arrived, receive it with 'close short' instead."
             )
+        ensure_own_location(user, transfer.source_location_id)
         source = Location.find(self.db, transfer.source_location_id)
         lock_products(self.db, [item.product_id for item in transfer.items])
         for item in transfer.items:
             outstanding = item.outstanding_quantity
             if outstanding > 0:
-                LocationStock.apply_delta(self.db, self._product(item.product_id), source, outstanding)
+                product = self._product(item.product_id)
+                LocationStock.apply_delta(self.db, product, source, outstanding)
+                deliver_batches(self.db, "TRANSFER", item.id, product, source, outstanding)
                 item.returned_quantity += outstanding
         transfer.status = "CANCELLED"
         transfer.cancelled_by = self._name(user, "Staff")

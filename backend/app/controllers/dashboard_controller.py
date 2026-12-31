@@ -295,7 +295,10 @@ class SupplyChainController:
         receipts = self.db.execute(
             select(PurchaseOrder.supplier_id, GoodsReceipt.on_time)
             .join(PurchaseOrder, PurchaseOrder.id == GoodsReceipt.order_id)
-            .where(GoodsReceipt.received_at >= since)
+            .where(
+                GoodsReceipt.received_at >= since,
+                PurchaseOrder.expected_date.is_not(None),
+            )
         ).all()
         window: dict[int, list[int]] = defaultdict(lambda: [0, 0])  # supplier -> [deliveries, on time]
         for supplier_id, on_time in receipts:

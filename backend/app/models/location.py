@@ -153,11 +153,17 @@ class LocationStock(Base, Model, TimestampMixin):
     @classmethod
     def apply_delta(cls, db: Session, product: Product, location: Location, delta: int) -> None:
         """Move the product total by delta and record where the change happened."""
+        from app.models.batch_moves import trim_batches
+
         product.adjust_stock(delta)
         if location.is_primary:
+            if delta < 0:
+                trim_batches(db, product.id, location.id, cls.quantity_at(db, product, location))
             return
         row = cls.find_row(db, location.id, product.id)
         if row is None:
             row = cls(location_id=location.id, product_id=product.id, quantity=0)
         row.quantity += delta
         db.add(row)
+        if delta < 0:
+            trim_batches(db, product.id, location.id, row.quantity)

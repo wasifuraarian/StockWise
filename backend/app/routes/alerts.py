@@ -74,21 +74,20 @@ def list_batches(
     return BatchController(db).index(product_id=product_id, location_id=location_id, status=status_filter)
 
 
-@router.post("/batches", response_model=BatchOut, status_code=status.HTTP_201_CREATED,
-             dependencies=[Depends(can_edit_batches)])
-def create_batch(payload: BatchCreate, db: Session = Depends(get_db)):
-    return BatchController(db).store(payload)
+@router.post("/batches", response_model=BatchOut, status_code=status.HTTP_201_CREATED)
+def create_batch(payload: BatchCreate, db: Session = Depends(get_db), user=Depends(can_edit_batches)):
+    return BatchController(db).store(payload, user)
 
 
-@router.patch("/batches/{batch_id}", response_model=BatchOut, dependencies=[Depends(can_edit_batches)])
-def update_batch(batch_id: int, payload: BatchUpdate, db: Session = Depends(get_db)):
-    return BatchController(db).update(batch_id, payload)
+@router.patch("/batches/{batch_id}", response_model=BatchOut)
+def update_batch(batch_id: int, payload: BatchUpdate, db: Session = Depends(get_db),
+                 user=Depends(can_edit_batches)):
+    return BatchController(db).update(batch_id, payload, user)
 
 
-@router.delete("/batches/{batch_id}", status_code=status.HTTP_204_NO_CONTENT,
-               dependencies=[Depends(can_edit_batches)])
-def delete_batch(batch_id: int, db: Session = Depends(get_db)):
-    BatchController(db).destroy(batch_id)
+@router.delete("/batches/{batch_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_batch(batch_id: int, db: Session = Depends(get_db), user=Depends(can_edit_batches)):
+    BatchController(db).destroy(batch_id, user)
 
 
 # ---------------------------------------------------------- single alert

@@ -40,3 +40,5 @@ __all__ = [
     "SaleReturn",
     "SaleReturnItem",
 ]
+
+from app.models.batch_moves import BatchInTransit  # noqa: F401
